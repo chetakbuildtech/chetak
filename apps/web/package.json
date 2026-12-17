@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "create-developer": "node scripts/create-developer.mjs"
+    "create-developer": "node scripts/create-developer.mjs",
+    "create-user": "node --env-file=.env.local scripts/create-user.mjs"
   },
   "keywords": [],
   "author": "",

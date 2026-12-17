@@ -2,15 +2,16 @@ import { z } from "zod";
 import { route, body, audit, scoped, pageArgs, searchRegex, inTransaction, id, Doc, User, Ctx } from "./api";
 import { mongo, HttpError } from "./core";
 import { hashPassword } from "./security";
-import { ROLES, PERMISSIONS } from "./perms";
+import { ROLES, EDITABLE_ROLES, GRANTABLE, normalize, permissionsFor } from "./perms";
 import { password } from "./routes-auth";
 import { text, opt, email, phone, gstin, stateCode, percent } from "./fields";
 import { saveFile, readFile } from "./storage";
 
 const db = async () => (await mongo()).db;
 const users = async () => (await db()).collection<User>("users");
+const username = z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,40}$/, "3 to 40 letters, numbers, dots, dashes").or(z.literal("")).optional();
 const emailReq = z.string().trim().toLowerCase().pipe(z.email("Not a valid email"));
-const safe = (u: Doc) => ({ id: u._id, email: u.email, name: u.name, role: u.role, active: u.active, totpEnabled: !!u.totpEnabled, createdAt: u.createdAt });
+const safe = (u: Doc) => ({ id: u._id, email: u.email, username: u.username, name: u.name, role: u.role, active: u.active, totpEnabled: !!u.totpEnabled, createdAt: u.createdAt });
 
 const company = {
   name: text(), address: opt(300), gstin, stateCode, phone, email,
@@ -76,7 +77,35 @@ route("GET", "company/logo", "dashboard:read", async (c) => {
 });
 
 // ---- users and roles ----
-route("GET", "roles", "users:read", async () => ({ roles: ROLES.map((r) => ({ role: r, permissions: PERMISSIONS[r] })) }));
+route("GET", "roles", "users:read", async (c) => {
+  const t = await (await db()).collection<Doc>("tenants").findOne({ _id: c.tenantId });
+  return {
+    grantable: GRANTABLE,
+    roles: ROLES.map((role) => ({ role, permissions: permissionsFor(role, t?.rolePermissions), editable: role !== "SUPER_ADMIN", customised: !!t?.rolePermissions?.[role] })),
+  };
+});
+
+const editableRole = (name: string) => {
+  const role = EDITABLE_ROLES.find((r) => r === name);
+  if (!role) throw new HttpError(409, "That role cannot be changed");
+  return role;
+};
+
+route("PUT", "roles/:role", "users:write", async (c) => {
+  const role = editableRole(c.params.role);
+  const b = await body(c, z.strictObject({ permissions: z.array(z.enum(GRANTABLE as [string, ...string[]])).max(30) }));
+  const permissions = normalize(b.permissions);
+  await (await db()).collection<Doc>("tenants").updateOne({ _id: c.tenantId }, { $set: { [`rolePermissions.${role}`]: permissions } });
+  await audit(c, "role.updated", "role", role, { permissions });
+  return { role, permissions };
+});
+
+route("DELETE", "roles/:role", "users:write", async (c) => {
+  const role = editableRole(c.params.role);
+  await (await db()).collection<Doc>("tenants").updateOne({ _id: c.tenantId }, { $unset: { [`rolePermissions.${role}`]: "" } });
+  await audit(c, "role.reset", "role", role);
+  return { ok: true };
+});
 
 route("GET", "users", "users:read", async (c) => {
   const s = await scoped(c, "users");
@@ -87,9 +116,9 @@ route("GET", "users", "users:read", async (c) => {
 });
 
 route("POST", "users", "users:write", async (c) => {
-  const b = await body(c, z.strictObject({ name: text(), email: emailReq, role: z.enum(ROLES), password }));
+  const b = await body(c, z.strictObject({ name: text(), email: emailReq, username, role: z.enum(ROLES), password }));
   const s = await scoped(c, "users");
-  const u = await s.insert({ name: b.name, email: b.email, role: b.role, active: true, passwordHash: await hashPassword(b.password) });
+  const u = await s.insert({ name: b.name, email: b.email, ...(b.username ? { username: b.username } : {}), role: b.role, active: true, passwordHash: await hashPassword(b.password) });
   await audit(c, "user.created", "user", u._id, { role: b.role });
   return safe(u);
 });

@@ -63,7 +63,7 @@ export function Users() {
       <PageHead title="Users">{can("users:write") && <button className="btn-accent-sm" onClick={() => setEdit({})}>+ Add user</button>}</PageHead>
       <Err m={act.error} />
       <List path="users" search="Search by name or email" version={version} columns={[
-        { head: "Name", sort: "name", cell: (r) => <><div className="item-name">{r.name}</div><div className="item-sku">{r.email}</div></> },
+        { head: "Name", sort: "name", cell: (r) => <><div className="item-name">{r.name}</div><div className="item-sku">{[r.username, r.email].filter(Boolean).join(" · ")}</div></> },
         { head: "Role", sort: "role", cell: (r) => label(r.role) }, { head: "Two-factor", cell: (r) => (r.totpEnabled ? "On" : "Off") },
         { head: "Status", cell: (r) => <Stamp s={r.active ? "active" : "inactive"} /> },
       ]} actions={can("users:write") ? (r) => <>
@@ -76,22 +76,36 @@ export function Users() {
       </> : undefined} />
       {edit && <FormModal title={edit.id ? "Edit user" : "Add user"} onClose={() => setEdit(null)} initial={edit.id ? { name: edit.name, role: edit.role } : {}}
         fields={edit.id ? [{ name: "name", label: "Name", required: true }, { name: "role", label: "Role", options: ROLES, required: true }, pw(false)]
-          : [{ name: "name", label: "Name", required: true }, { name: "email", label: "Email", type: "email", required: true }, { name: "role", label: "Role", options: ROLES, required: true }, pw(true)]}
+          : [{ name: "name", label: "Name", required: true }, { name: "email", label: "Email", type: "email", required: true }, { name: "username", label: "Username (optional)", hint: "Can be used to sign in instead of email" }, { name: "role", label: "Role", options: ROLES, required: true }, pw(true)]}
         onSubmit={async (v) => { const { password, ...rest } = v; await api(edit.id ? `users/${edit.id}` : "users", edit.id ? "PATCH" : "POST", password ? v : rest); done(); }} />}
     </>
   );
 }
 
 export function Roles() {
-  const { data, error } = useLoad<{ roles: { role: string; permissions: string[] }[] }>("roles");
+  const can = useCan();
+  const { data, error, reload } = useLoad<{ grantable: string[]; roles: Row[] }>("roles");
+  const [draft, setDraft] = useState<Record<string, string[]>>({});
+  const [saved, setSaved] = useState("");
+  const act = useAction(reload);
+  useEffect(() => { if (data) setDraft(Object.fromEntries(data.roles.map((r) => [r.role, r.permissions]))); }, [data]);
   if (!data) return error ? <Err m={error} /> : <Loading />;
-  const all = [...new Set(data.roles.flatMap((r) => r.permissions))].sort();
+  const names: Record<string, string> = { crm: "Customers & pipeline", sales: "Sales documents", payments: "Payments", purchase: "Purchasing", stock: "Stock", users: "Users", audit: "Audit log" };
+  const text = (p: string) => { const [a, b] = p.split(":"); return `${names[a] ?? label(a)}: ${b === "read" ? "view" : "change"}`; };
+  const toggle = (role: string, p: string, on: boolean) => { setSaved(""); setDraft((d) => ({ ...d, [role]: on ? [...d[role], p] : d[role].filter((x) => x !== p && !(p.endsWith(":read") && x.startsWith(p.split(":")[0]) ) && !(p === "sales:read" && x === "payments:write")) })); };
   return (
     <>
-      <PageHead eyebrow="Fixed roles, checked on the server" title="Roles & permissions" />
+      <PageHead eyebrow={saved || "Choose what each role can do. Super admin always has full access."} title="Roles & permissions" />
+      <Err m={act.error} />
       <div className="panel"><table>
         <thead><tr><th>Permission</th>{data.roles.map((r) => <th key={r.role}>{label(r.role)}</th>)}</tr></thead>
-        <tbody>{all.map((p) => <tr key={p}><td className="item-sku">{p}</td>{data.roles.map((r) => <td key={r.role}>{r.permissions.includes(p) ? "✓" : "—"}</td>)}</tr>)}</tbody>
+        <tbody>
+          {data.grantable.map((p) => <tr key={p}><td>{text(p)}</td>{data.roles.map((r) => <td key={r.role}><input type="checkbox" aria-label={`${label(r.role)} ${text(p)}`} checked={draft[r.role]?.includes(p) ?? false} disabled={!r.editable || !can("users:write")} onChange={(e) => toggle(r.role, p, e.target.checked)} /></td>)}</tr>)}
+          {can("users:write") && <tr><td />{data.roles.map((r) => <td key={r.role}>{r.editable && <div className="row-actions" style={{ justifyContent: "flex-start" }}>
+            <button className="icon-btn" disabled={act.busy} aria-label={`Save ${label(r.role)}`} onClick={() => act.run(async () => { await api(`roles/${r.role}`, "PUT", { permissions: draft[r.role].filter((p) => data.grantable.includes(p)) }); setSaved(`${label(r.role)} saved`); })}>Save</button>
+            {r.customised && <button className="icon-btn" disabled={act.busy} onClick={() => act.run(async () => { await remove(`roles/${r.role}`); setSaved(`${label(r.role)} reset to default`); })}>Reset</button>}
+          </div>}</td>)}</tr>}
+        </tbody>
       </table></div>
     </>
   );
@@ -179,7 +193,7 @@ export function Security() {
   const act = useAction();
   return (
     <>
-      <PageHead eyebrow={me.user.email} title="Security" />
+      <PageHead eyebrow={me.user.email ?? me.user.username} title="Security" />
       <Err m={act.error} />
       <div className="profile-card" style={{ maxWidth: 440, marginBottom: 14 }}>
         <div className="section-title">Two-factor sign-in</div>

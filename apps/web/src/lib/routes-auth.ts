@@ -4,14 +4,13 @@ import QRCode from "qrcode";
 import { route, body, audit, rateLimit, signAccess, id, User, Doc, Ctx } from "./api";
 import { mongo, HttpError } from "./core";
 import { checkPassword, hashPassword, newToken, sha256, encrypt, decrypt, newTotpSecret, totpStep } from "./security";
-import { PERMISSIONS } from "./perms";
 
 const DAYS = 14 * 864e5;
 export const password = z.string().min(10, "At least 10 characters").max(128).regex(/[A-Za-z]/, "Add a letter").regex(/\d/, "Add a number");
 const DUMMY = hashPassword("not-a-real-password-1");
 
 const db = async () => (await mongo()).db;
-const publicUser = (u: User) => ({ id: u._id, email: u.email, name: u.name, role: u.role, totpEnabled: !!u.totpEnabled });
+const publicUser = (u: User) => ({ id: u._id, email: u.email, username: u.username, name: u.name, role: u.role, totpEnabled: !!u.totpEnabled });
 
 /** Browsers get httpOnly cookies and never see the tokens. Native apps send `x-client: android` and get them in the body. */
 async function issue(userId: string, sessionId: string, refresh: string, native: boolean, extra: object) {
@@ -34,14 +33,14 @@ export async function checkTotp(user: User, code: string) {
 }
 
 route("POST", "auth/login", "none", async (c) => {
-  const b = await body(c, z.strictObject({ email: z.string().trim().toLowerCase().pipe(z.email()), password: z.string().min(1).max(128), code: z.string().regex(/^\d{6}$/).optional() }));
+  const b = await body(c, z.strictObject({ email: z.string().trim().toLowerCase().min(3).max(120), password: z.string().min(1).max(128), code: z.string().regex(/^\d{6}$/).optional() }));
   await rateLimit(`login:${c.ip}`, Number(process.env.LOGIN_IP_LIMIT || 30), 900);
   await rateLimit(`login:${b.email}`, 8, 900);
-  const user = await (await db()).collection<User>("users").findOne({ email: b.email });
+  const user = await (await db()).collection<User>("users").findOne({ $or: [{ email: b.email }, { username: b.email }] });
   const ok = await checkPassword(user?.passwordHash ?? (await DUMMY), b.password);
   if (!user || !ok || !user.active) {
     await audit({ ip: c.ip, tenantId: user?.tenantId }, "login.failed", "user", user?._id);
-    throw new HttpError(401, "Email or password is not correct");
+    throw new HttpError(401, "Sign-in name or password is not correct");
   }
   if (user.tenantId && !(await (await db()).collection<Doc>("tenants").findOne({ _id: user.tenantId, status: "active" }))) throw new HttpError(403, "This company account is suspended");
   if (user.totpEnabled) {
@@ -87,14 +86,14 @@ route("POST", "auth/logout", "any", async (c) => {
 
 route("GET", "auth/me", "any", async (c) => {
   const t = c.tenantId ? await (await db()).collection<Doc>("tenants").findOne({ _id: c.tenantId }) : null;
-  return { user: publicUser(c.user), permissions: PERMISSIONS[c.user.role], mfaPending: c.mfaPending, company: t && { id: t._id, name: t.name, stateCode: t.stateCode } };
+  return { user: publicUser(c.user), permissions: c.permissions, mfaPending: c.mfaPending, company: t && { id: t._id, name: t.name, stateCode: t.stateCode } };
 });
 
 route("POST", "auth/2fa/setup", "any", async (c) => {
   if (c.user.totpEnabled) throw new HttpError(409, "Two-factor sign-in is already on");
   const secret = newTotpSecret();
   await (await db()).collection<User>("users").updateOne({ _id: c.user._id }, { $set: { totpSecret: encrypt(secret) } });
-  const uri = `otpauth://totp/Chetak:${encodeURIComponent(c.user.email)}?secret=${secret}&issuer=Chetak`;
+  const uri = `otpauth://totp/Chetak:${encodeURIComponent(c.user.email ?? c.user.username!)}?secret=${secret}&issuer=Chetak`;
   return { secret, uri, qr: await QRCode.toDataURL(uri, { margin: 1, width: 200 }) };
 });
 

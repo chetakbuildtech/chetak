@@ -354,6 +354,36 @@ describe("roles", () => {
   });
 });
 
+describe("role management and username sign-in", () => {
+  test("super admin changes what a role can do, effective at once", async () => {
+    const acc = await login("accounts@a.test");
+    await acc.get("purchase-orders");
+    await A.put("roles/ACCOUNTS", { permissions: ["sales:read"] });
+    await acc.get("purchase-orders", 403); await acc.get("quotations"); await acc.get("dashboard");
+    await A.put("roles/ACCOUNTS", { permissions: ["crm:write"] });
+    await acc.post("customers", { name: "By accounts", stateCode: "08" }); await acc.get("customers");
+    await A.del("roles/ACCOUNTS");
+    await acc.get("purchase-orders");
+  });
+  test("no one can raise their own access", async () => {
+    await A.put("roles/ACCOUNTS", { permissions: ["users:write"] }, 422);
+    await A.put("roles/SUPER_ADMIN", { permissions: [] }, 409);
+    await A.put("roles/DEVELOPER", { permissions: [] }, 409);
+    const viewer = await login("viewer@a.test");
+    await viewer.put("roles/VIEWER", { permissions: ["crm:write"] }, 403);
+  });
+  test("one company's role changes do not affect another", async () => {
+    await A.put("roles/VIEWER", { permissions: [] });
+    assert.ok((await B.get("roles")).roles.find((r) => r.role === "VIEWER").permissions.includes("crm:read"));
+    await A.del("roles/VIEWER");
+  });
+  test("sign in with a username, any letter case", async () => {
+    await A.post("users", { name: "Site", email: "site@a.test", username: "SiteOffice", role: "VIEWER", password: PW });
+    await login("SITEOFFICE");
+    await B.post("users", { name: "Dup", email: "d@b.test", username: "siteoffice", role: "VIEWER", password: PW }, 409);
+  });
+});
+
 describe("company, dashboard, audit, suspension", () => {
   test("logo upload accepts images only", async () => {
     await A.post("company/logo", { data: Buffer.from("<svg onload=alert(1)>").toString("base64") }, 422);

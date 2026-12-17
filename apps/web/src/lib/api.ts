@@ -3,15 +3,15 @@ import { randomUUID } from "node:crypto";
 import { ClientSession, Document, Filter } from "mongodb";
 import { z } from "zod";
 import { mongo, HttpError, env } from "./core";
-import { PERMISSIONS, Role } from "./perms";
+import { permissionsFor, Role } from "./perms";
 import { SignJWT, jwtVerify } from "jose";
 import { safeEqual } from "./security";
 
 export type Doc = Document & { _id: string };
-export interface User extends Doc { email: string; name: string; role: Role; tenantId: string | null; active: boolean; passwordHash: string; totpSecret?: string; totpEnabled?: boolean; totpLastStep?: number }
+export interface User extends Doc { email?: string; username?: string; name: string; role: Role; tenantId: string | null; active: boolean; passwordHash: string; totpSecret?: string; totpEnabled?: boolean; totpLastStep?: number }
 export interface Ctx {
   req: NextRequest; params: Record<string, string>; query: URLSearchParams;
-  user: User; sessionId: string; tenantId: string; mfaPending: boolean; ip: string;
+  user: User; permissions: string[]; sessionId: string; tenantId: string; mfaPending: boolean; ip: string;
 }
 type Handler = (c: Ctx) => Promise<unknown>;
 /** auth: "none" is public, "any" is any signed-in user (even before 2FA setup), otherwise a permission. */
@@ -66,7 +66,7 @@ export async function scoped(c: { tenantId: string }, name: string, session?: Cl
 }
 
 export async function audit(c: { tenantId?: string | null; user?: User; ip: string }, action: string, entity: string, entityId?: string, info?: unknown) {
-  await (await mongo()).db.collection<Doc>("audit").insertOne({ _id: id(), tenantId: c.tenantId || null, userId: c.user?._id ?? null, userEmail: c.user?.email ?? null, action, entity, entityId: entityId ?? null, info: info ?? null, ip: c.ip, at: new Date() });
+  await (await mongo()).db.collection<Doc>("audit").insertOne({ _id: id(), tenantId: c.tenantId || null, userId: c.user?._id ?? null, userEmail: c.user?.email ?? c.user?.username ?? null, action, entity, entityId: entityId ?? null, info: info ?? null, ip: c.ip, at: new Date() });
 }
 
 export async function inTransaction<T>(fn: (s: ClientSession) => Promise<T>): Promise<T> {
@@ -121,8 +121,9 @@ async function authenticate(req: NextRequest) {
   const session = await db.collection<Doc>("sessions").findOne({ _id: sid, userId: sub, revoked: false });
   const user = session && (await db.collection<User>("users").findOne({ _id: sub, active: true }));
   if (!user) throw new HttpError(401, "Session ended");
-  if (user.tenantId && !(await db.collection<Doc>("tenants").findOne({ _id: user.tenantId, status: "active" }))) throw new HttpError(403, "This company account is suspended");
-  return { user, sessionId: sid };
+  const tenant = user.tenantId ? await db.collection<Doc>("tenants").findOne({ _id: user.tenantId, status: "active" }) : null;
+  if (user.tenantId && !tenant) throw new HttpError(403, "This company account is suspended");
+  return { user, sessionId: sid, permissions: permissionsFor(user.role, tenant?.rolePermissions) };
 }
 
 export async function handle(req: NextRequest, path: string[]): Promise<Response> {
@@ -135,11 +136,11 @@ export async function handle(req: NextRequest, path: string[]): Promise<Response
     const c = { req, params, query: req.nextUrl.searchParams, ip } as Ctx;
     if (r.auth !== "none") {
       const a = await authenticate(req);
-      c.user = a.user; c.sessionId = a.sessionId; c.tenantId = a.user.tenantId ?? "";
+      c.user = a.user; c.permissions = a.permissions; c.sessionId = a.sessionId; c.tenantId = a.user.tenantId ?? "";
       c.mfaPending = ["DEVELOPER", "SUPER_ADMIN"].includes(a.user.role) && !a.user.totpEnabled;
       if (r.auth !== "any") {
         if (c.mfaPending) throw new HttpError(403, "Set up two-factor sign-in first");
-        if (!PERMISSIONS[a.user.role].includes(r.auth)) throw new HttpError(403, "You do not have permission for this");
+        if (!a.permissions.includes(r.auth)) throw new HttpError(403, "You do not have permission for this");
       }
     }
     const out = await r.run(c);

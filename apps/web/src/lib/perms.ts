@@ -10,3 +10,11 @@ export const PERMISSIONS: Record<Role, string[]> = {
   ACCOUNTS: [...R, "payments:write", "sales:write", "purchase:write"],
   VIEWER: R,
 };
+
+export const EDITABLE_ROLES = ["MANAGER", "SALES", "ACCOUNTS", "VIEWER"] as const;
+/** users:write and company:write stay with the super admin, so no role can raise its own access. */
+export const GRANTABLE = ["crm:read", "crm:write", "sales:read", "sales:write", "payments:write", "purchase:read", "purchase:write", "stock:read", "stock:write", "users:read", "audit:read"];
+const NEEDS: Record<string, string> = { "crm:write": "crm:read", "sales:write": "sales:read", "payments:write": "sales:read", "purchase:write": "purchase:read", "stock:write": "stock:read" };
+
+export const normalize = (list: string[]) => [...new Set(["dashboard:read", ...list, ...list.flatMap((p) => NEEDS[p] ?? [])])];
+export const permissionsFor = (role: Role, overrides?: Record<string, string[]>) => overrides?.[role] ?? PERMISSIONS[role];

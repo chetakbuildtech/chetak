@@ -18,7 +18,8 @@ async function connect() {
   const db = client.db(process.env.MONGODB_DB || "chetak");
   const ix = (c: string, spec: Record<string, 1 | -1>, o: object = {}) => db.collection(c).createIndex(spec, o);
   await Promise.all([
-    ix("users", { email: 1 }, { unique: true }),
+    ix("users", { email: 1 }, { unique: true, partialFilterExpression: { email: { $type: "string" } } }),
+    ix("users", { username: 1 }, { unique: true, partialFilterExpression: { username: { $type: "string" } } }),
     ix("users", { tenantId: 1 }),
     ix("sessions", { userId: 1 }),
     ix("sessions", { expiresAt: 1 }, { expireAfterSeconds: 0 }),

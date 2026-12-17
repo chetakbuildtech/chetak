@@ -10,7 +10,7 @@ if (DEVELOPER_PASSWORD.length < 12) throw new Error("Use at least 12 characters"
 const client = new MongoClient(MONGODB_URI);
 await client.connect();
 const users = client.db(MONGODB_DB).collection("users");
-await users.createIndex({ email: 1 }, { unique: true });
+await users.createIndex({ email: 1 }, { unique: true, partialFilterExpression: { email: { $type: "string" } } });
 const email = DEVELOPER_EMAIL.trim().toLowerCase();
 if (await users.findOne({ email })) console.log("That account already exists. Nothing changed.");
 else {

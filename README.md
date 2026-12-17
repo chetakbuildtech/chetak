@@ -8,6 +8,7 @@ Needs Node 20.9 or newer.
     cd apps/web
     npm install
     cp .env.example .env.local      # then fill it in
+    npm run create-user             # company super admin; asks for username, email and password
     DEVELOPER_EMAIL=you@example.com DEVELOPER_PASSWORD='a long password' \
       node --env-file=.env.local scripts/create-developer.mjs
     npm run build && npm start      # or: npm run dev

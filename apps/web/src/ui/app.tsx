@@ -35,7 +35,7 @@ function Login() {
     <div className="login"><form className="modal" onSubmit={submit}>
       <div className="page-eyebrow">Stock Manager · CRM</div><h1 className="page-title" style={{ marginBottom: 20 }}>Sign in to Chetak</h1>
       <Err m={error} />
-      <Input f={{ name: "email", label: "Email", type: "email" }} value={v.email} onChange={(email) => setV({ ...v, email })} />
+      <Input f={{ name: "email", label: "Email or username" }} value={v.email} onChange={(email) => setV({ ...v, email })} />
       <Input f={{ name: "password", label: "Password", type: "password" }} value={v.password} onChange={(password) => setV({ ...v, password })} />
       {needCode && <Input f={{ name: "code", label: "6 digit code from your authenticator app" }} value={v.code} onChange={(code) => setV({ ...v, code })} />}
       <button className="btn-accent-sm" style={{ width: "100%" }} disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
