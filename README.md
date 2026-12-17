@@ -35,3 +35,8 @@ Needs a local MongoDB replica set. 33 scenario tests; they refuse to run against
 - GST business details need a provider key (see .env.example); not tested with a real provider
 - Follow-up reminders/notifications, password reset by email, custom roles, OpenAPI spec
 - Drop-downs and the pipeline board show at most 100 records
+
+## First login in production
+1. In Vercel, set `FIRST_ADMIN_USERNAME` and `FIRST_ADMIN_PASSWORD` (10+ characters, a letter and a number), then redeploy.
+2. Sign in with them and set up two-factor. The account is created at that moment, only if the database has no users.
+3. Delete both settings in Vercel.

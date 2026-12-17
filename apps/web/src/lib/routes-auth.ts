@@ -3,6 +3,7 @@ import { z } from "zod";
 import QRCode from "qrcode";
 import { route, body, audit, rateLimit, signAccess, id, User, Doc, Ctx } from "./api";
 import { mongo, HttpError } from "./core";
+import { ensureFirstAdmin } from "./bootstrap";
 import { checkPassword, hashPassword, newToken, sha256, encrypt, decrypt, newTotpSecret, totpStep } from "./security";
 
 const DAYS = 14 * 864e5;
@@ -36,6 +37,7 @@ route("POST", "auth/login", "none", async (c) => {
   const b = await body(c, z.strictObject({ email: z.string().trim().toLowerCase().min(3).max(120), password: z.string().min(1).max(128), code: z.string().regex(/^\d{6}$/).optional() }));
   await rateLimit(`login:${c.ip}`, Number(process.env.LOGIN_IP_LIMIT || 30), 900);
   await rateLimit(`login:${b.email}`, 8, 900);
+  await ensureFirstAdmin();
   const user = await (await db()).collection<User>("users").findOne({ $or: [{ email: b.email }, { username: b.email }] });
   const ok = await checkPassword(user?.passwordHash ?? (await DUMMY), b.password);
   if (!user || !ok || !user.active) {
