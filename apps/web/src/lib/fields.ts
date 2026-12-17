@@ -1,0 +1,13 @@
+import { z } from "zod";
+export const text = (max = 120) => z.string().trim().min(1, "Required").max(max);
+export const opt = (max = 120) => z.string().trim().max(max).default("");
+export const email = z.union([z.literal(""), z.email("Not a valid email")]).default("");
+export const phone = z.string().trim().regex(/^$|^\+?[0-9 ()-]{7,18}$/, "Not a valid phone number").default("");
+export const gstin = z.string().trim().toUpperCase().regex(/^$|^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/, "Not a valid GSTIN").default("");
+export const stateCode = z.string().regex(/^\d{2}$/, "2 digit GST state code");
+export const date = z.iso.date("Use a valid date");
+const places = (dp: number) => (n: number) => Math.abs(n * 10 ** dp - Math.round(n * 10 ** dp)) < 1e-6;
+export const money = z.number().min(0).max(1e9).refine(places(2), "At most 2 decimals");
+export const qty = z.number().positive("Must be more than 0").max(1e7).refine(places(3), "At most 3 decimals");
+export const percent = z.number().min(0).max(100).refine(places(2), "At most 2 decimals");
+export const ref = z.string().max(40);

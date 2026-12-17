@@ -1,0 +1,376 @@
+import { test, before, describe } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+
+const BASE = process.env.BASE_URL;
+const PW = "Test-password-123";
+
+function totp(secret, offset = 0) {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const bits = [...secret].map((c) => A.indexOf(c).toString(2).padStart(5, "0")).join("");
+  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + offset));
+  const h = createHmac("sha1", Buffer.from(bits.match(/.{8}/g).map((x) => parseInt(x, 2)))).update(msg).digest();
+  return String((h.readUInt32BE(h[h.length - 1] & 15) & 0x7fffffff) % 1e6).padStart(6, "0");
+}
+
+async function call(path, { method = "GET", body, token, headers = {} } = {}) {
+  const res = await fetch(`${BASE}/api/v1/${path}`, { method, headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers }, body: body !== undefined ? JSON.stringify(body) : undefined });
+  const type = res.headers.get("content-type") ?? "";
+  return { status: res.status, headers: res.headers, body: type.includes("json") ? await res.json() : Buffer.from(await res.arrayBuffer()) };
+}
+const client = (token) => {
+  const make = (method) => async (path, body, expect) => {
+    const r = await call(path, { method, body: body ?? (method === "POST" ? {} : undefined), token });
+    const want = expect ?? (method === "POST" ? 201 : 200);
+    assert.equal(r.status, want, `${method} ${path} -> ${r.status} ${JSON.stringify(r.body).slice(0, 400)}`);
+    return r.body;
+  };
+  return { get: (p, e) => make("GET")(p, undefined, e), post: make("POST"), put: make("PUT"), patch: make("PATCH"), del: (p, e) => make("DELETE")(p, undefined, e), token };
+};
+const login = async (email, password = PW) => {
+  const r = await call("auth/login", { method: "POST", body: { email, password }, headers: { "x-client": "android" } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  return { ...client(r.body.accessToken), refreshToken: r.body.refreshToken };
+};
+const enable2fa = async (c) => {
+  const { secret } = await c.post("auth/2fa/setup");
+  await c.post("auth/2fa/verify", { code: totp(secret) });
+  return secret;
+};
+
+let dev, A, B, devSecret;
+const roles = {};
+const ids = {};
+const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+const future = new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10);
+const line = (description, qty, rate, discount = 0, tax = 18, itemId = null) => ({ description, itemId, unit: "BAG", qty, rate, discount, tax });
+
+before(async () => {
+  execFileSync("node", ["scripts/create-developer.mjs"], { env: { ...process.env, DEVELOPER_EMAIL: "dev@chetak.test", DEVELOPER_PASSWORD: PW } });
+});
+
+describe("accounts, tenants and sign-in", () => {
+  test("developer must set up two-factor before doing anything", async () => {
+    dev = await login("dev@chetak.test");
+    await dev.get("platform/tenants", 403);
+    devSecret = await enable2fa(dev);
+    assert.equal((await dev.get("platform/tenants")).total, 0);
+  });
+  test("developer creates two companies; super admins enable two-factor", async () => {
+    for (const [name, mail] of [["Lucid Concrete Pvt Ltd", "admin@a.test"], ["Other Traders", "admin@b.test"]])
+      ids[mail] = (await dev.post("platform/tenants", { name, stateCode: "08", gstin: "08AAAAA0000A1Z5", adminName: "Admin", adminEmail: mail, adminPassword: PW })).id;
+    A = await login("admin@a.test"); B = await login("admin@b.test");
+    await A.get("customers", 403);
+    A.secret = await enable2fa(A); await enable2fa(B);
+    await A.get("customers");
+  });
+  test("developer cannot read a company's business data", async () => {
+    for (const p of ["customers", "invoices", "users", "dashboard", "audit"]) await dev.get(p, 403);
+  });
+  test("two-factor is enforced at sign-in and a code cannot be reused", async () => {
+    const body = { email: "dev@chetak.test", password: PW };
+    const none = await call("auth/login", { method: "POST", body });
+    assert.equal(none.status, 401); assert.equal(none.body.details.totpRequired, true);
+    const code = totp(devSecret, 1);
+    assert.equal((await call("auth/login", { method: "POST", body: { ...body, code } })).status, 200);
+    assert.equal((await call("auth/login", { method: "POST", body: { ...body, code } })).status, 401);
+  });
+  test("bad input and wrong password are refused without saying which", async () => {
+    const a = await call("auth/login", { method: "POST", body: { email: "nobody@a.test", password: "x" } });
+    const b = await call("auth/login", { method: "POST", body: { email: "admin@a.test", password: "x" } });
+    assert.equal(a.status, 401); assert.equal(a.body.error, b.body.error);
+    assert.equal((await call("auth/login", { method: "POST", body: { email: { $ne: "" }, password: "x" } })).status, 422);
+  });
+  test("sign-in is rate limited", async () => {
+    let last;
+    for (let i = 0; i < 9; i++) last = await call("auth/login", { method: "POST", body: { email: "brute@a.test", password: "x" } });
+    assert.equal(last.status, 429);
+  });
+  test("one account for each role", async () => {
+    for (const role of ["MANAGER", "SALES", "ACCOUNTS", "VIEWER"]) {
+      const email = `${role.toLowerCase()}@a.test`;
+      await A.post("users", { name: role, email, role, password: PW });
+      roles[role] = await login(email);
+    }
+    await A.post("users", { name: "Dup", email: "sales@a.test", role: "SALES", password: PW }, 409);
+    await A.post("users", { name: "Weak", email: "w@a.test", role: "SALES", password: "short" }, 422);
+    await A.post("users", { name: "Evil", email: "e@a.test", role: "DEVELOPER", password: PW }, 422);
+  });
+});
+
+describe("transport and session security", () => {
+  test("browser sign-in uses httpOnly cookies, needs CSRF token, and rejects other origins", async () => {
+    const r = await call("auth/login", { method: "POST", body: { email: "viewer@a.test", password: PW } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.accessToken, undefined); assert.equal(r.body.refreshToken, undefined);
+    const set = r.headers.getSetCookie();
+    for (const n of ["at=", "rt="]) assert.match(set.find((c) => c.startsWith(n)), /HttpOnly.*SameSite=strict/i);
+    const cookie = set.map((c) => c.split(";")[0]).join("; ");
+    assert.equal((await call("auth/me", { headers: { cookie } })).status, 200);
+    assert.equal((await call("auth/logout", { method: "POST", body: {}, headers: { cookie } })).status, 403);
+    const csrf = cookie.match(/csrf=([^;]+)/)[1];
+    assert.equal((await call("auth/logout", { method: "POST", body: {}, headers: { cookie, "x-csrf-token": csrf, origin: "https://evil.example" } })).status, 403);
+    assert.equal((await call("auth/logout", { method: "POST", body: {}, headers: { cookie, "x-csrf-token": csrf } })).status, 200);
+    assert.equal((await call("auth/me", { headers: { cookie } })).status, 401);
+  });
+  test("refresh tokens rotate and reuse ends the session", async () => {
+    const s = await login("viewer@a.test");
+    const refresh = (refreshToken) => call("auth/refresh", { method: "POST", body: { refreshToken }, headers: { "x-client": "android" } });
+    const one = await refresh(s.refreshToken);
+    assert.equal(one.status, 200); assert.notEqual(one.body.refreshToken, s.refreshToken);
+    assert.equal((await refresh(s.refreshToken)).status, 401);
+    assert.equal((await refresh(one.body.refreshToken)).status, 401);
+    assert.equal((await call("auth/me", { token: one.body.accessToken })).status, 401);
+  });
+  test("security headers are set and nothing is public", async () => {
+    const r = await call("customers");
+    assert.equal(r.status, 401);
+    const page = await fetch(`${BASE}/login`);
+    for (const h of ["strict-transport-security", "content-security-policy", "x-content-type-options", "x-frame-options"]) assert.ok(page.headers.get(h), h);
+    assert.equal((await call("customers", { token: "not.a.token" })).status, 401);
+  });
+});
+
+describe("CRM records", () => {
+  test("create, read, search, update and delete every record type", async () => {
+    const base = { customers: { name: "Rajlaxmi Builders", email: "contact@rajlaxmi.in", phone: "+91 98280 44120", gstin: "08AAACR1234M1Z5", city: "Jodhpur", stateCode: "08" },
+      vendors: { name: "Shree Cement Ltd", city: "Beawar", stateCode: "08" },
+      warehouses: { name: "Boranada", city: "Jodhpur" },
+      items: { name: "OPC 53 Grade Cement", sku: "OPC53", unit: "BAG", rate: 380, taxRate: 18, reorderLevel: 100 } };
+    for (const [name, data] of Object.entries(base)) {
+      const made = await A.post(name, data);
+      ids[name] = made._id;
+      assert.equal((await A.get(`${name}/${made._id}`)).name, data.name);
+      assert.equal((await A.get(`${name}?q=${encodeURIComponent(data.name.slice(0, 4))}`)).total, 1);
+      await A.put(`${name}/${made._id}`, { ...data, name: `${data.name} (edited)` });
+      assert.match((await A.get(`${name}/${made._id}`)).name, /edited/);
+      await A.put(`${name}/${made._id}`, data);
+      const temp = await A.post(name, { ...data, name: "Temporary", ...(name === "items" ? { sku: "TMP" } : {}) });
+      await A.del(`${name}/${temp._id}`);
+      await A.get(`${name}/${temp._id}`, 404);
+    }
+    await A.post("items", base.items, 409);
+    ids.warehouse2 = (await A.post("warehouses", { name: "Pali Road" }))._id;
+  });
+  test("contacts, deals through every stage, follow-ups", async () => {
+    const c = await A.get(`customers/${ids.customers}`);
+    await A.put(`customers/${ids.customers}`, { name: c.name, email: c.email, phone: c.phone, gstin: c.gstin, city: c.city, stateCode: c.stateCode, tags: ["priority"], contacts: [{ name: "Deepak Kothari", role: "Purchase Manager", primary: true }] });
+    assert.equal((await A.get(`customers/${ids.customers}`)).contacts[0].name, "Deepak Kothari");
+    const deal = { title: "Phase 2 tower", customerId: ids.customers, value: 920000, stage: "new" };
+    const d = await A.post("deals", deal);
+    for (const stage of ["contacted", "quoted", "negotiation", "lost", "won"]) await A.put(`deals/${d._id}`, { ...deal, stage });
+    assert.equal((await A.get("deals?stage=won")).items[0].customerName, "Rajlaxmi Builders");
+    const f = { type: "call", note: "Confirm quantity", customerId: ids.customers, dueDate: today, dueTime: "11:00" };
+    const made = await A.post("followups", f);
+    assert.equal((await A.get("followups?done=false")).total, 1);
+    await A.put(`followups/${made._id}`, { ...f, done: true });
+    assert.equal((await A.get("followups?done=false")).total, 0);
+    ids.deals = d._id; ids.followups = made._id;
+    await A.del(`customers/${ids.customers}`, 409);
+  });
+  test("field validation names the field", async () => {
+    const r = await A.post("customers", { name: "", email: "bad", phone: "abc", gstin: "123", stateCode: "8" }, 422);
+    assert.deepEqual(new Set(r.details.map((d) => d.field)), new Set(["name", "email", "phone", "gstin", "stateCode"]));
+    await A.post("customers", { name: "X", stateCode: "08", tenantId: ids["admin@b.test"] }, 422);
+    await A.post("deals", { title: "x", value: -1, stage: "new" }, 422);
+    await A.post("followups", { type: "call", note: "x", dueDate: "2026-02-30" }, 422);
+  });
+  test("search text is not treated as a pattern", async () => assert.equal((await A.get(`customers?q=${encodeURIComponent(".*(a+)+$")}`)).total, 0));
+});
+
+describe("sales documents", () => {
+  const quote = () => ({ partyId: ids.customers, date: today, validUntil: future, terms: "Payment within 30 days.", lines: [line("OPC 53 Grade Cement", 500, 380, 0, 18, ids.items), line("Admixture Type G", 200, 210, 5)] });
+  test("server calculates totals (the mockup examples)", async () => {
+    const q = await A.post("quotations", quote());
+    assert.equal(q.subtotalPaise, 22990000); assert.equal(q.taxPaise, 4138200); assert.equal(q.totalPaise, 27128200);
+    assert.equal(q.cgstPaise, 2069100); assert.equal(q.sgstPaise, 2069100); assert.equal(q.igstPaise, 0);
+    assert.match(q.number, /^QUO-\d{4}-\d{2}-0001$/);
+    ids.quotations = q._id;
+    const pi = await A.post("proformas", { partyId: ids.customers, date: today, lines: [line("Cement", 1500, 380, 2), line("Rebar", 400, 58)] });
+    assert.equal(pi.totalPaise, 68652400); ids.proformas = pi._id;
+    const inter = await A.post("quotations", { ...quote(), placeOfSupply: "27" });
+    assert.equal(inter.igstPaise, inter.taxPaise); assert.equal(inter.cgstPaise, 0);
+    await A.del(`quotations/${inter._id}`);
+  });
+  test("clients cannot send their own totals", async () => A.post("quotations", { ...quote(), totalPaise: 1 }, 422));
+  test("numbers stay unique when many people save at once", async () => {
+    const made = await Promise.all(Array.from({ length: 12 }, () => A.post("quotations", quote())));
+    assert.equal(new Set(made.map((m) => m.number)).size, 12);
+  });
+  test("edit drafts only; status flow; expiry", async () => {
+    const q = ids.quotations;
+    await A.put(`quotations/${q}`, quote());
+    await A.post(`quotations/${q}/convert-to-proforma`, {}, 409);
+    await A.post(`quotations/${q}/status`, { status: "accepted" }, 409);
+    await A.post(`quotations/${q}/status`, { status: "sent" });
+    await A.put(`quotations/${q}`, quote(), 409);
+    await A.del(`quotations/${q}`, 409);
+    await A.post(`quotations/${q}/status`, { status: "accepted" });
+    const old = await A.post("quotations", { ...quote(), date: "2025-01-01", validUntil: "2025-02-01" });
+    await A.post(`quotations/${old._id}/status`, { status: "sent" });
+    assert.equal((await A.get(`quotations/${old._id}`)).displayStatus, "expired");
+    assert.match(old.number, /^QUO-2024-25-/);
+  });
+  test("quotation to proforma to invoice, billed only once", async () => {
+    const pi = await A.post(`quotations/${ids.quotations}/convert-to-proforma`);
+    assert.equal(pi.totalPaise, 27128200);
+    await A.post(`quotations/${ids.quotations}/convert-to-proforma`, {}, 409);
+    await A.post(`quotations/${ids.quotations}/convert-to-invoice`, {}, 409);
+    await A.post(`proformas/${pi._id}/status`, { status: "sent" });
+    const inv = await A.post(`proformas/${pi._id}/convert-to-invoice`);
+    assert.equal(inv.status, "draft"); assert.equal(inv.number, null);
+    await A.post(`proformas/${pi._id}/convert-to-invoice`, {}, 409);
+    ids.invoices = inv._id;
+  });
+  test("issue, pay in parts, overpay refused, double click safe, remove payment", async () => {
+    const i = `invoices/${ids.invoices}`;
+    const pay = (amount, requestId = randomUUID()) => ({ amount, date: today, reference: "UTR1", requestId });
+    await A.post(`${i}/payments`, pay(1), 409);
+    const issued = await A.post(`${i}/issue`);
+    assert.match(issued.number, /^INV-\d{4}-\d{2}-0001$/);
+    await A.post(`${i}/issue`, {}, 409);
+    await A.put(i, quote(), 409); await A.del(i, 409);
+    const first = pay(100000);
+    assert.equal((await A.post(`${i}/payments`, first)).status, "partial");
+    await A.post(`${i}/payments`, first, 409);
+    assert.equal((await A.get(i)).paidPaise, 10000000);
+    await A.post(`${i}/payments`, pay(999999), 422);
+    await A.post(`${i}/cancel`, { reason: "x" }, 409);
+    const paid = await A.post(`${i}/payments`, pay(171282));
+    assert.equal(paid.status, "paid"); assert.equal(paid.duePaise, 0);
+    const list = (await A.get(i)).payments;
+    await A.del(`${i}/payments/${encodeURIComponent(list[1]._id)}`);
+    assert.equal((await A.get(i)).status, "partial");
+    await A.post(`${i}/tally`, { status: "synced" });
+    assert.equal((await A.get(i)).tallyStatus, "synced");
+  });
+  test("payments made at the same moment cannot exceed the total", async () => {
+    const d = await A.post("invoices", { partyId: ids.customers, date: today, lines: [line("x", 1, 100, 0, 0)] });
+    await A.post(`invoices/${d._id}/issue`);
+    const res = await Promise.all(Array.from({ length: 5 }, () => call(`invoices/${d._id}/payments`, { method: "POST", token: A.token, body: { amount: 60, date: today, requestId: randomUUID() } })));
+    assert.equal(res.filter((r) => r.status === 201).length, 1);
+    assert.equal((await A.get(`invoices/${d._id}`)).paidPaise, 6000);
+  });
+  test("overdue and cancel", async () => {
+    const d = await A.post("invoices", { partyId: ids.customers, date: "2026-01-05", dueDate: "2026-02-05", lines: [line("x", 1, 100)] });
+    await A.post(`invoices/${d._id}/issue`);
+    assert.equal((await A.get("invoices?status=overdue")).total, 1);
+    assert.equal((await A.post(`invoices/${d._id}/cancel`, { reason: "Wrong rate" })).status, "cancelled");
+    assert.equal((await A.get("invoices?status=overdue")).total, 0);
+  });
+  test("PDF for every document type, and an issued invoice does not change later", async () => {
+    for (const [slug, id] of [["quotations", ids.quotations], ["proformas", ids.proformas], ["invoices", ids.invoices]]) {
+      const r = await call(`${slug}/${id}/pdf`, { token: A.token });
+      assert.equal(r.status, 200); assert.equal(r.body.subarray(0, 5).toString(), "%PDF-");
+    }
+    const before = (await call(`invoices/${ids.invoices}/pdf`, { token: A.token })).body;
+    await A.patch("company", { name: "Renamed Ltd", stateCode: "08", taxRates: [0, 18] });
+    assert.ok(before.equals((await call(`invoices/${ids.invoices}/pdf`, { token: A.token })).body));
+  });
+});
+
+describe("purchasing and stock", () => {
+  const move = (kind, qty, extra = {}) => ({ kind, itemId: ids.items, warehouseId: ids.warehouses, qty, ...extra });
+  const onHand = async () => (await A.get(`items/${ids.items}`)).onHand;
+  test("purchase order: partial then full receipt adds stock", async () => {
+    const po = await A.post("purchase-orders", { partyId: ids.vendors, date: today, expectedDate: future, lines: [line("Cement", 1000, 300, 0, 18, ids.items)] });
+    ids["purchase-orders"] = po._id;
+    assert.match(po.number, /^PO-/);
+    const rec = (qty) => ({ warehouseId: ids.warehouses, lines: [{ index: 0, qty }] });
+    await A.post(`purchase-orders/${po._id}/receive`, rec(10), 409);
+    await A.post(`purchase-orders/${po._id}/status`, { status: "sent" });
+    assert.equal((await A.post(`purchase-orders/${po._id}/receive`, rec(400))).status, "partial");
+    await A.post(`purchase-orders/${po._id}/receive`, rec(601), 422);
+    assert.equal((await A.post(`purchase-orders/${po._id}/receive`, rec(600))).status, "received");
+    assert.equal(await onHand(), 1000);
+    assert.equal((await call(`purchase-orders/${po._id}/pdf`, { token: A.token })).status, 200);
+  });
+  test("stock in, out, transfer; never below zero", async () => {
+    await A.post("stock/moves", move("in", 50.5));
+    await A.post("stock/moves", move("out", 0.5));
+    await A.post("stock/moves", move("transfer", 200, { toWarehouseId: ids.warehouse2 }));
+    assert.equal(await onHand(), 1050);
+    await A.post("stock/moves", move("out", 5000), 409);
+    await A.post("stock/moves", move("transfer", 1, { toWarehouseId: ids.warehouses }), 422);
+    const res = await Promise.all(Array.from({ length: 4 }, () => call("stock/moves", { method: "POST", token: A.token, body: move("out", 500) })));
+    assert.equal(res.filter((r) => r.status === 201).length, 1);
+    assert.equal(await onHand(), 550);
+    await A.del(`items/${ids.items}`, 409);
+    await A.del(`warehouses/${ids.warehouse2}`, 409);
+    assert.ok((await A.get("stock/moves")).total >= 5);
+  });
+});
+
+describe("one company can never touch another's data", () => {
+  test("lists are empty and every record returns not found", async () => {
+    for (const n of ["customers", "deals", "followups", "vendors", "warehouses", "items", "quotations", "proformas", "invoices", "purchase-orders"]) {
+      assert.equal((await B.get(n)).total, 0, n);
+      await B.get(`${n}/${ids[n]}`, 404);
+      await B.del(`${n}/${ids[n]}`, 404);
+    }
+    for (const n of ["quotations", "proformas", "invoices", "purchase-orders"]) await B.get(`${n}/${ids[n]}/pdf`, 404);
+    for (const n of ["stock/moves", "audit"]) assert.ok(!(JSON.stringify(await B.get(n))).includes(ids.items), n);
+    assert.equal((await B.get("users")).total, 1);
+    assert.equal((await B.get("dashboard")).customers, 0);
+  });
+  test("cannot write to, or link to, the other company's records", async () => {
+    await B.put(`customers/${ids.customers}`, { name: "hijack", stateCode: "08" }, 404);
+    await B.post("deals", { title: "x", customerId: ids.customers, value: 1, stage: "new" }, 422);
+    await B.post("quotations", { partyId: ids.customers, date: today, lines: [line("x", 1, 1)] }, 422);
+    await B.post("stock/moves", { kind: "in", itemId: ids.items, warehouseId: ids.warehouses, qty: 1 }, 422);
+    await B.post(`invoices/${ids.invoices}/payments`, { amount: 1, date: today, requestId: randomUUID() }, 404);
+    await B.post(`purchase-orders/${ids["purchase-orders"]}/receive`, { warehouseId: ids.warehouses, lines: [{ index: 0, qty: 1 }] }, 422);
+    const mine = (await A.get("users?q=sales")).items[0];
+    await B.patch(`users/${mine.id}`, { name: "x" }, 404);
+    await B.del(`users/${mine.id}`, 404);
+  });
+});
+
+describe("roles", () => {
+  test("each role can only do its own work", async () => {
+    const cust = { name: "Role check", stateCode: "08" };
+    const { VIEWER: v, SALES: s, ACCOUNTS: acc, MANAGER: m } = roles;
+    const viewer = await login("viewer@a.test");
+    await viewer.get("customers"); await viewer.post("customers", cust, 403); await viewer.del(`customers/${ids.customers}`, 403); await viewer.get("users", 403);
+    await s.post("customers", cust); await s.get("vendors", 403); await s.get("users", 403);
+    await s.post(`invoices/${ids.invoices}/payments`, { amount: 1, date: today, requestId: randomUUID() }, 403);
+    await acc.post("customers", cust, 403); await acc.post(`invoices/${ids.invoices}/payments`, { amount: 1, date: today, requestId: randomUUID() });
+    await m.get("users"); await m.post("users", { name: "x", email: "x@a.test", role: "VIEWER", password: PW }, 403); await m.patch("company", {}, 403);
+    for (const c of [v, s, acc, m]) await c.get("platform/tenants", 403);
+  });
+  test("last super admin is protected; deactivation and password reset sign the user out", async () => {
+    const me = (await A.get("auth/me")).user;
+    await A.patch(`users/${me.id}`, { active: false }, 409); await A.del(`users/${me.id}`, 409);
+    const sales = (await A.get("users?q=sales@")).items[0];
+    await A.patch(`users/${sales.id}`, { active: false });
+    await roles.SALES.get("customers", 401);
+    assert.equal((await call("auth/login", { method: "POST", body: { email: "sales@a.test", password: PW } })).status, 401);
+  });
+  test("changing password needs the current one", async () => {
+    await roles.MANAGER.post("auth/password", { current: "wrong", next: "Another-pass-123" }, 422);
+    await roles.MANAGER.post("auth/password", { current: PW, next: "Another-pass-123" });
+    await login("manager@a.test", "Another-pass-123");
+  });
+});
+
+describe("company, dashboard, audit, suspension", () => {
+  test("logo upload accepts images only", async () => {
+    await A.post("company/logo", { data: Buffer.from("<svg onload=alert(1)>").toString("base64") }, 422);
+    await A.post("company/logo", { data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" });
+    assert.equal((await call("company/logo", { token: A.token })).headers.get("content-type"), "image/png");
+    assert.equal((await call(`quotations/${ids.quotations}/pdf`, { token: A.token })).status, 200);
+  });
+  test("dashboard and audit", async () => {
+    const d = await A.get("dashboard");
+    assert.ok(d.outstandingPaise > 0 && d.customers >= 1);
+    const actions = (await A.get("audit?limit=100")).items.map((a) => a.action);
+    assert.ok(actions.length > 20);
+    assert.ok(!JSON.stringify(await A.get("audit?limit=100")).includes(PW));
+  });
+  test("suspended company loses access at once", async () => {
+    await dev.patch(`platform/tenants/${ids["admin@b.test"]}`, { status: "suspended" });
+    await B.get("customers", 403);
+    assert.equal((await call("auth/login", { method: "POST", body: { email: "admin@b.test", password: PW } })).status, 403);
+  });
+});

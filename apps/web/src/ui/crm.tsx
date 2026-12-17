@@ -1,0 +1,202 @@
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { api, Row, useLoad, useCan, inr, day, label, initials, Stamp, today } from "./lib";
+import { PageHead, Field, FormModal, List, Column, FilterDef, Err, Loading, useAction, remove } from "./components";
+
+const STAGES = ["new", "contacted", "quoted", "negotiation", "won", "lost"];
+const opts = (a: string[]): [string, string][] => a.map((x) => [x, label(x)]);
+const partyFields: Field[] = [
+  { name: "name", label: "Name", required: true }, { name: "email", label: "Email", type: "email" }, { name: "phone", label: "Phone", type: "tel" },
+  { name: "gstin", label: "GSTIN" }, { name: "city", label: "City" }, { name: "stateCode", label: "GST state code", required: true, hint: "First two digits of the GSTIN. Rajasthan is 08." }, { name: "address", label: "Address", type: "textarea" },
+];
+const dealFields: Field[] = [
+  { name: "title", label: "Deal", required: true }, { name: "customerId", label: "Customer", from: "customers" }, { name: "leadName", label: "Lead name", hint: "For a lead that is not a customer yet" },
+  { name: "value", label: "Value (₹)", type: "number", required: true }, { name: "stage", label: "Stage", options: opts(STAGES), required: true }, { name: "ownerId", label: "Owner", from: "people" }, { name: "notes", label: "Notes", type: "textarea" },
+];
+const followupFields: Field[] = [
+  { name: "type", label: "Type", options: opts(["call", "email", "site_visit", "meeting"]), required: true }, { name: "note", label: "Note", type: "textarea", required: true },
+  { name: "customerId", label: "Customer", from: "customers" }, { name: "dueDate", label: "Due date", type: "date", required: true }, { name: "dueTime", label: "Due time", type: "time" },
+  { name: "ownerId", label: "Owner", from: "people" }, { name: "done", label: "Done", type: "checkbox" },
+];
+const pick = (fields: Field[], r: Row) => Object.fromEntries(fields.map((f) => [f.name, r[f.name] ?? (f.type === "checkbox" ? false : "")]));
+const dealBody = (r: Row) => ({ ...pick(dealFields, r), value: r.valuePaise / 100 });
+const two = (a: React.ReactNode, b?: React.ReactNode) => <><div className="item-name">{a}</div><div className="item-sku">{b}</div></>;
+
+interface Cfg { title: string; one: string; write: string; fields: Field[]; columns: Column[]; filters?: FilterDef[]; search?: string; blank?: Row; open?: (r: Row) => string }
+export const RESOURCES: Record<string, Cfg> = {
+  customers: { title: "Customers", one: "customer", write: "crm:write", fields: partyFields, search: "Search by name or GSTIN", open: (r) => `/customers/${r._id}`,
+    columns: [
+      { head: "Customer", sort: "name", cell: (r) => <div className="cust-name-cell"><div className="avatar sm">{initials(r.name)}</div><div>{two(r.name, r.email)}</div></div> },
+      { head: "City", sort: "city", cell: (r) => r.city || "—" }, { head: "GSTIN", cell: (r) => <span className="item-sku">{r.gstin || "—"}</span> }, { head: "Open deals", cell: (r) => r.openDeals },
+      { head: "Last invoice", cell: (r) => (r.lastInvoice ? `${day(r.lastInvoice.date)}, ${inr(r.lastInvoice.totalPaise)}` : "—") },
+    ] },
+  followups: { title: "Follow-ups", one: "follow-up", write: "crm:write", fields: followupFields, search: "Search notes", blank: { dueDate: today() },
+    filters: [{ name: "type", label: "Type", options: opts(["call", "email", "site_visit", "meeting"]) }, { name: "ownerId", label: "Owner", from: "people" }, { name: "done", label: "Status", options: [["false", "Open"], ["true", "Done"]] }],
+    columns: [
+      { head: "Type", sort: "type", cell: (r) => <span className="followup-type">{label(r.type)}</span> }, { head: "Note", cell: (r) => two(r.note, r.customerName) },
+      { head: "Due", sort: "dueDate", cell: (r) => `${day(r.dueDate)} ${r.dueTime}` }, { head: "Owner", cell: (r) => r.ownerName || "—" },
+      { head: "Status", cell: (r) => <Stamp s={r.done ? "done" : r.dueDate < today() ? "overdue" : "pending"} /> },
+    ] },
+  vendors: { title: "Vendors", one: "vendor", write: "purchase:write", fields: partyFields, search: "Search by name or GSTIN",
+    columns: [{ head: "Vendor", sort: "name", cell: (r) => two(r.name, r.email) }, { head: "City", sort: "city", cell: (r) => r.city || "—" }, { head: "GSTIN", cell: (r) => r.gstin || "—" }, { head: "Phone", cell: (r) => r.phone || "—" }] },
+  warehouses: { title: "Warehouses", one: "warehouse", write: "stock:write", search: "Search warehouses",
+    fields: [{ name: "name", label: "Name", required: true }, { name: "city", label: "City" }, { name: "address", label: "Address", type: "textarea" }],
+    columns: [{ head: "Warehouse", sort: "name", cell: (r) => r.name }, { head: "City", cell: (r) => r.city || "—" }, { head: "Address", cell: (r) => r.address || "—" }] },
+  items: { title: "Stock items", one: "stock item", write: "stock:write", search: "Search by name or SKU",
+    fields: [{ name: "name", label: "Name", required: true }, { name: "sku", label: "SKU", required: true }, { name: "unit", label: "Unit", required: true, hint: "BAG, KG, LTR, TON…" }, { name: "rate", label: "Rate (₹)", type: "number", required: true }, { name: "taxRate", label: "GST %", type: "number", required: true }, { name: "reorderLevel", label: "Reorder level", type: "number" }],
+    columns: [{ head: "Item", sort: "name", cell: (r) => two(r.name, r.sku) }, { head: "Rate", cell: (r) => <span className="qty">{inr(Math.round(r.rate * 100))} / {r.unit}</span> }, { head: "GST", cell: (r) => `${r.taxRate}%` }, { head: "On hand", cell: (r) => <span className="qty">{r.onHand} {r.unit}</span> }, { head: "Level", cell: (r) => <Stamp s={r.low ? "low" : "active"} /> }] },
+};
+
+export function ResourcePage({ name }: { name: string }) {
+  const cfg = RESOURCES[name];
+  const can = useCan();
+  const router = useRouter();
+  const [edit, setEdit] = useState<Row | null>(null);
+  const [version, setVersion] = useState(0);
+  const done = () => setVersion((v) => v + 1);
+  const { run, error } = useAction(done);
+  return (
+    <>
+      <PageHead title={cfg.title}>{can(cfg.write) && <button className="btn-accent-sm" onClick={() => setEdit({})}>+ Add {cfg.one}</button>}</PageHead>
+      <Err m={error} />
+      <List path={name} columns={cfg.columns} filters={cfg.filters} search={cfg.search} version={version} emptyText={`No ${cfg.title.toLowerCase()} yet.`}
+        onRow={cfg.open ? (r) => router.push(cfg.open!(r)) : undefined}
+        actions={can(cfg.write) ? (r) => (
+          <>
+            {name === "followups" && !r.done && <button className="icon-btn" onClick={() => run(() => api(`followups/${r._id}`, "PUT", { ...pick(followupFields, r), done: true }))}>Mark done</button>}
+            <button className="icon-btn" onClick={() => setEdit(r)}>Edit</button>
+            <button className="icon-btn danger" onClick={() => run(() => remove(`${name}/${r._id}`), `Delete this ${cfg.one}? This cannot be undone.`)}>Delete</button>
+          </>
+        ) : undefined} />
+      {edit && <FormModal title={`${edit._id ? "Edit" : "Add"} ${cfg.one}`} fields={cfg.fields} initial={edit._id ? pick(cfg.fields, edit) : cfg.blank ?? {}} onClose={() => setEdit(null)}
+        onSubmit={async (v) => {
+          // customers carry contacts and tags that this form does not edit
+          const keep = name === "customers" && edit._id ? { contacts: edit.contacts, tags: edit.tags } : {};
+          await api(edit._id ? `${name}/${edit._id}` : name, edit._id ? "PUT" : "POST", { ...v, ...keep });
+          done();
+        }} />}
+    </>
+  );
+}
+
+const contactFields: Field[] = [{ name: "name", label: "Name", required: true }, { name: "role", label: "Role" }, { name: "phone", label: "Phone", type: "tel" }, { name: "email", label: "Email", type: "email" }, { name: "primary", label: "Primary contact", type: "checkbox" }];
+
+export function CustomerProfile({ id }: { id: string }) {
+  const can = useCan();
+  const router = useRouter();
+  const sales = can("sales:read");
+  const c = useLoad<Row>(`customers/${id}`);
+  const deals = useLoad<{ items: Row[] }>(`deals?customerId=${id}&limit=100`);
+  const fus = useLoad<{ items: Row[] }>(`followups?customerId=${id}&done=false&sort=dueDate&limit=50`);
+  const inv = useLoad<{ items: Row[] }>(sales ? `invoices?partyId=${id}&limit=20` : null);
+  const quo = useLoad<{ items: Row[] }>(sales ? `quotations?partyId=${id}&limit=20` : null);
+  const pro = useLoad<{ items: Row[] }>(sales ? `proformas?partyId=${id}&limit=20` : null);
+  const [modal, setModal] = useState<{ kind: "edit" | "contact" | "followup" | "tags"; index?: number } | null>(null);
+  const { run, error } = useAction(() => { c.reload(); fus.reload(); });
+  if (!c.data) return c.error ? <Err m={c.error} /> : <Loading />;
+  const r = c.data;
+  const put = (patch: Row) => api(`customers/${id}`, "PUT", { ...pick(partyFields, r), contacts: r.contacts, tags: r.tags, ...patch });
+  const tagged = (list: Row[] | undefined, slug: string): Row[] => (list ?? []).map((d) => ({ ...d, slug }));
+  const docs = [...tagged(inv.data?.items, "invoices"), ...tagged(pro.data?.items, "proformas"), ...tagged(quo.data?.items, "quotations")].sort((a, b) => b.date.localeCompare(a.date));
+  return (
+    <>
+      <PageHead eyebrow={[r.city, r.gstin].filter(Boolean).join(" · ")} title={r.name}>
+        {can("crm:write") && <button className="btn-secondary" onClick={() => setModal({ kind: "edit" })}>Edit</button>}
+        {can("sales:write") && <button className="btn-accent-sm" onClick={() => router.push(`/quotations/new?party=${id}`)}>+ New quotation</button>}
+      </PageHead>
+      <Err m={error} />
+      <div className="profile-layout">
+        <div>
+          <div className="profile-card">
+            <div className="profile-avatar">{initials(r.name)}</div><div className="profile-name">{r.name}</div><div className="profile-sub">{r.address || r.city}</div>
+            {[["GSTIN", r.gstin], ["Phone", r.phone], ["Email", r.email], ["State code", r.stateCode], ["Lifetime value", inr(r.lifetimePaise)]].map(([k, v]) => <div key={k} className="profile-meta-row"><span>{k}</span><span>{v || "—"}</span></div>)}
+            <div className="tag-row" style={{ flexWrap: "wrap", marginTop: 10 }}>{r.tags.map((t: string) => <span key={t} className="tag">{t}</span>)}{can("crm:write") && <button className="tag" onClick={() => setModal({ kind: "tags" })}>Edit tags</button>}</div>
+          </div>
+          <div className="profile-card" style={{ marginTop: 14 }}>
+            <div className="section-title">Contacts</div>
+            {r.contacts.length === 0 && <div className="contact-role">No contacts yet.</div>}
+            {r.contacts.map((p: Row, i: number) => (
+              <div key={i} className="contact-item"><div className="avatar sm">{initials(p.name)}</div>
+                <div style={{ flex: 1 }}><div className="contact-name">{p.name}</div><div className="contact-role">{[p.role, p.primary && "Primary", p.phone, p.email].filter(Boolean).join(" · ")}</div></div>
+                {can("crm:write") && <><button className="icon-btn" onClick={() => setModal({ kind: "contact", index: i })}>Edit</button><button className="icon-btn danger" aria-label={`Remove ${p.name}`} onClick={() => run(() => put({ contacts: r.contacts.filter((_: Row, j: number) => j !== i) }), "Remove this contact?")}>✕</button></>}
+              </div>
+            ))}
+            {can("crm:write") && <button className="add-line-btn" onClick={() => setModal({ kind: "contact" })}>+ Add contact</button>}
+          </div>
+        </div>
+        <div>
+          <div className="profile-card" style={{ marginBottom: 14 }}>
+            <div className="section-title">Open follow-ups</div>
+            {fus.data?.items.length === 0 && <div className="contact-role">Nothing due.</div>}
+            {fus.data?.items.map((f) => (
+              <div key={f._id} className="followup-item"><div style={{ flex: 1 }}><div className="followup-type">{label(f.type)}</div><div className="followup-note">{f.note}</div><div className="followup-due">Due {day(f.dueDate)} {f.dueTime}</div></div>
+                {can("crm:write") && <button className="btn-secondary" onClick={() => run(() => api(`followups/${f._id}`, "PUT", { ...pick(followupFields, f), done: true }))}>Mark done</button>}</div>
+            ))}
+            {can("crm:write") && <button className="add-line-btn" onClick={() => setModal({ kind: "followup" })}>+ Add follow-up</button>}
+          </div>
+          <div className="profile-card" style={{ marginBottom: 14 }}>
+            <div className="section-title">Deals</div>
+            <div className="scroll"><table><thead><tr><th>Deal</th><th>Stage</th><th>Value</th></tr></thead>
+              <tbody>{deals.data?.items.map((d) => <tr key={d._id}><td>{d.title}</td><td><Stamp s={d.stage} /></td><td className="qty">{inr(d.valuePaise)}</td></tr>)}</tbody></table></div>
+          </div>
+          {sales && <div className="profile-card">
+            <div className="section-title">Recent documents</div>
+            <div className="scroll"><table><thead><tr><th>Document</th><th>Date</th><th>Status</th><th>Amount</th></tr></thead>
+              <tbody>{docs.map((d) => <tr key={d._id} className="click" onClick={() => router.push(`/${d.slug}/${d._id}`)}><td className="item-sku">{d.number ?? "Draft invoice"}</td><td>{day(d.date)}</td><td><Stamp s={d.displayStatus} /></td><td className="qty">{inr(d.totalPaise)}</td></tr>)}</tbody></table></div>
+          </div>}
+        </div>
+      </div>
+      {modal?.kind === "edit" && <FormModal title="Edit customer" fields={partyFields} initial={pick(partyFields, r)} onClose={() => setModal(null)} onSubmit={async (v) => { await put(v); c.reload(); }} />}
+      {modal?.kind === "tags" && <FormModal title="Tags" fields={[{ name: "tags", label: "Tags, separated by commas" }]} initial={{ tags: r.tags.join(", ") }} onClose={() => setModal(null)} onSubmit={async (v) => { await put({ tags: v.tags.split(",").map((t: string) => t.trim()).filter(Boolean) }); c.reload(); }} />}
+      {modal?.kind === "contact" && <FormModal title="Contact" fields={contactFields} initial={modal.index !== undefined ? r.contacts[modal.index] : {}} onClose={() => setModal(null)}
+        onSubmit={async (v) => { const list = [...r.contacts]; if (modal.index !== undefined) list[modal.index] = v; else list.push(v); await put({ contacts: list }); c.reload(); }} />}
+      {modal?.kind === "followup" && <FormModal title="Add follow-up" fields={followupFields.filter((f) => f.name !== "customerId")} initial={{ dueDate: today(), type: "call" }} onClose={() => setModal(null)}
+        onSubmit={async (v) => { await api("followups", "POST", { ...v, customerId: id }); fus.reload(); }} />}
+    </>
+  );
+}
+
+export function Pipeline() {
+  const can = useCan();
+  const write = can("crm:write");
+  const { data, error, reload } = useLoad<{ items: Row[]; total: number }>("deals?limit=100");
+  const [edit, setEdit] = useState<Row | null>(null);
+  const [over, setOver] = useState("");
+  const act = useAction(reload);
+  if (!data) return error ? <Err m={error} /> : <Loading />;
+  const move = (dealId: string, stage: string) => {
+    const d = data.items.find((x) => x._id === dealId);
+    if (d && d.stage !== stage) act.run(() => api(`deals/${dealId}`, "PUT", { ...dealBody(d), stage }));
+  };
+  const open = data.items.filter((d) => !["won", "lost"].includes(d.stage)).reduce((s, d) => s + d.valuePaise, 0);
+  return (
+    <>
+      <PageHead eyebrow={`${inr(open)} in open pipeline${data.total > 100 ? " (latest 100 deals)" : ""}`} title="Pipeline">{write && <button className="btn-accent-sm" onClick={() => setEdit({})}>+ Add deal</button>}</PageHead>
+      <Err m={act.error} />
+      <div className="kanban">
+        {STAGES.map((stage) => {
+          const cards = data.items.filter((d) => d.stage === stage);
+          return (
+            <div key={stage} className={`kanban-col ${stage} ${over === stage ? "over" : ""}`} onDragOver={(e) => { if (write) { e.preventDefault(); setOver(stage); } }} onDragLeave={() => setOver("")}
+              onDrop={(e) => { e.preventDefault(); setOver(""); move(e.dataTransfer.getData("text"), stage); }}>
+              <div className="kanban-col-head"><span className="kanban-col-title">{label(stage)}</span><span className="kanban-col-count">{cards.length}</span></div>
+              {cards.map((d) => (
+                <div key={d._id} className={`kanban-card ${stage === "lost" ? "lost" : ""}`} draggable={write} onDragStart={(e) => e.dataTransfer.setData("text", d._id)}>
+                  <div className="kanban-card-title">{d.title}</div><div className="kanban-card-cust">{d.customerName || d.leadName || "—"}</div>
+                  <div className="kanban-card-foot"><span className="kanban-card-value">{inr(d.valuePaise)}</span>{d.ownerName && <div className="avatar sm" title={d.ownerName}>{initials(d.ownerName)}</div>}</div>
+                  {write && <>
+                    <select className="select" aria-label={`Stage of ${d.title}`} value={stage} onChange={(e) => move(d._id, e.target.value)}>{STAGES.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select>
+                    <div className="row-actions" style={{ marginTop: 8 }}><button className="icon-btn" onClick={() => setEdit(d)}>Edit</button><button className="icon-btn danger" onClick={() => act.run(() => remove(`deals/${d._id}`), "Delete this deal?")}>Delete</button></div>
+                  </>}
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      {edit && <FormModal title={edit._id ? "Edit deal" : "Add deal"} fields={dealFields} initial={edit._id ? dealBody(edit) : { stage: "new" }} onClose={() => setEdit(null)}
+        onSubmit={async (v) => { await api(edit._id ? `deals/${edit._id}` : "deals", edit._id ? "PUT" : "POST", v); reload(); }} />}
+    </>
+  );
+}

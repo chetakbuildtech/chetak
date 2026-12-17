@@ -1,0 +1,150 @@
+import { z } from "zod";
+import { Filter } from "mongodb";
+import { route, body, audit, scoped, pageArgs, searchRegex, Ctx, Doc } from "./api";
+import { HttpError } from "./core";
+import { text, opt, email, phone, gstin, stateCode, date, money, ref, percent } from "./fields";
+
+export const STAGES = ["new", "contacted", "quoted", "negotiation", "won", "lost"] as const;
+
+interface Resource {
+  name: string; label: string; perm: string; write: string;
+  schema: z.ZodObject; search: string[]; sort: string[]; filters: string[];
+  /** field -> collection; referenced records must belong to the same company */
+  refs?: Record<string, string>;
+  /** [collection, field] pairs that block deletion */
+  usedBy?: [string, string][];
+  prepare?: (data: Record<string, unknown>) => Record<string, unknown>;
+  decorate?: (c: Ctx, rows: Doc[]) => Promise<unknown[]>;
+}
+
+async function names(c: Ctx, col: string, ids: unknown[]) {
+  const s = await scoped(c, col);
+  const rows = await s.find({ _id: { $in: ids.filter(Boolean) as string[] } }).toArray();
+  return new Map(rows.map((r) => [r._id, r.name as string]));
+}
+const withNames = (pairs: [string, string, string][]) => async (c: Ctx, rows: Doc[]) => {
+  const maps = await Promise.all(pairs.map(([field, col]) => names(c, col, rows.map((r) => r[field]))));
+  return rows.map((r) => Object.assign({}, r, ...pairs.map(([field, , as], i) => ({ [as]: maps[i].get(r[field]) ?? "" }))));
+};
+
+const contact = z.strictObject({ name: text(), role: opt(), phone, email, primary: z.boolean().default(false) });
+
+const resources: Resource[] = [
+  {
+    name: "customers", label: "Customer", perm: "crm:read", write: "crm:write",
+    schema: z.strictObject({ name: text(), email, phone, gstin, city: opt(), stateCode, address: opt(300), tags: z.array(text(30)).max(10).default([]), contacts: z.array(contact).max(20).default([]) }),
+    search: ["name", "gstin", "email", "city"], sort: ["name", "city"], filters: ["city"],
+    usedBy: [["deals", "customerId"], ["followups", "customerId"], ["documents", "partyId"]],
+    decorate: async (c, rows) => {
+      const ids = rows.map((r) => r._id);
+      const deals = await (await scoped(c, "deals")).find({ customerId: { $in: ids }, stage: { $nin: ["won", "lost"] } }).toArray();
+      const inv = await (await scoped(c, "documents")).find({ type: "invoice", partyId: { $in: ids }, status: { $nin: ["draft", "cancelled"] } }).sort({ date: -1 }).toArray();
+      return rows.map((r) => {
+        const mine = inv.filter((i) => i.partyId === r._id);
+        return { ...r, openDeals: deals.filter((d) => d.customerId === r._id).length, lastInvoice: mine[0] ? { date: mine[0].date, totalPaise: mine[0].totalPaise } : null, lifetimePaise: mine.reduce((s, i) => s + i.totalPaise, 0) };
+      });
+    },
+  },
+  {
+    name: "deals", label: "Deal", perm: "crm:read", write: "crm:write",
+    schema: z.strictObject({ title: text(), customerId: ref.default(""), leadName: opt(), value: money, stage: z.enum(STAGES), ownerId: ref.default(""), notes: opt(1000) }),
+    search: ["title", "leadName"], sort: ["title", "valuePaise", "stage"], filters: ["stage", "customerId", "ownerId"],
+    refs: { customerId: "customers", ownerId: "users" },
+    prepare: ({ value, ...d }) => ({ ...d, valuePaise: Math.round((value as number) * 100) }),
+    decorate: withNames([["customerId", "customers", "customerName"], ["ownerId", "users", "ownerName"]]),
+  },
+  {
+    name: "followups", label: "Follow-up", perm: "crm:read", write: "crm:write",
+    schema: z.strictObject({ type: z.enum(["call", "email", "site_visit", "meeting"]), note: text(500), customerId: ref.default(""), dueDate: date, dueTime: z.string().regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/).default(""), ownerId: ref.default(""), done: z.boolean().default(false) }),
+    search: ["note"], sort: ["dueDate", "type"], filters: ["type", "ownerId", "customerId", "done"],
+    refs: { customerId: "customers", ownerId: "users" },
+    decorate: withNames([["customerId", "customers", "customerName"], ["ownerId", "users", "ownerName"]]),
+  },
+  {
+    name: "vendors", label: "Vendor", perm: "purchase:read", write: "purchase:write",
+    schema: z.strictObject({ name: text(), email, phone, gstin, city: opt(), stateCode, address: opt(300) }),
+    search: ["name", "gstin", "city"], sort: ["name", "city"], filters: ["city"], usedBy: [["documents", "partyId"]],
+  },
+  {
+    name: "warehouses", label: "Warehouse", perm: "stock:read", write: "stock:write",
+    schema: z.strictObject({ name: text(), city: opt(), address: opt(300) }),
+    search: ["name", "city"], sort: ["name"], filters: [], usedBy: [["stockmoves", "warehouseId"], ["stockmoves", "toWarehouseId"]],
+  },
+  {
+    name: "items", label: "Stock item", perm: "stock:read", write: "stock:write",
+    schema: z.strictObject({ name: text(), sku: text(40), unit: text(12), rate: money, taxRate: percent, reorderLevel: z.number().min(0).max(1e7).default(0) }),
+    search: ["name", "sku"], sort: ["name", "sku"], filters: [], usedBy: [["stockmoves", "itemId"], ["documents", "lines.itemId"]],
+    decorate: async (c, rows) => {
+      const bal = await (await scoped(c, "balances")).find({ itemId: { $in: rows.map((r) => r._id) } }).toArray();
+      return rows.map((r) => {
+        const onHand = bal.filter((b) => b.itemId === r._id).reduce((s, b) => s + b.qtyMilli, 0) / 1000;
+        return { ...r, onHand, low: onHand <= r.reorderLevel };
+      });
+    },
+  },
+];
+
+async function checkRefs(c: Ctx, r: Resource, data: Record<string, unknown>) {
+  for (const [field, col] of Object.entries(r.refs ?? {}))
+    if (data[field]) {
+      const found = await (await scoped(c, col)).get({ _id: data[field] as string });
+      if (!found) throw new HttpError(422, "Please check the highlighted fields", [{ field, message: "Not found" }]);
+    }
+}
+
+for (const r of resources) {
+  const out = async (c: Ctx, rows: Doc[]) => (r.decorate ? r.decorate(c, rows) : rows);
+
+  route("GET", r.name, r.perm, async (c) => {
+    const s = await scoped(c, r.name);
+    const p = pageArgs(c.query, r.sort);
+    const and: Filter<Doc>[] = [];
+    const q = c.query.get("q");
+    if (q) and.push({ $or: r.search.map((f) => ({ [f]: searchRegex(q) })) } as Filter<Doc>);
+    for (const f of r.filters) {
+      const v = c.query.get(f);
+      if (v) and.push({ [f]: f === "done" ? v === "true" : v } as Filter<Doc>);
+    }
+    const filter = and.length ? { $and: and } : {};
+    const rows = await s.find(filter).sort(p.sort).skip(p.skip).limit(p.limit).toArray();
+    return { items: await out(c, rows), total: await s.count(filter), page: p.page, limit: p.limit };
+  });
+
+  route("GET", `${r.name}/:id`, r.perm, async (c) => (await out(c, [await (await scoped(c, r.name)).must(c.params.id, {}, r.label)]))[0]);
+
+  const parse = async (c: Ctx) => {
+    const data = (await body(c, r.schema as z.ZodType<Record<string, unknown>>));
+    await checkRefs(c, r, data);
+    return r.prepare ? r.prepare(data) : data;
+  };
+
+  route("POST", r.name, r.write, async (c) => {
+    const d = await (await scoped(c, r.name)).insert(await parse(c));
+    await audit(c, `${r.name}.created`, r.name, d._id);
+    return d;
+  });
+
+  route("PUT", `${r.name}/:id`, r.write, async (c) => {
+    const s = await scoped(c, r.name);
+    await s.must(c.params.id, {}, r.label);
+    const d = await s.update({ _id: c.params.id }, await parse(c));
+    await audit(c, `${r.name}.updated`, r.name, c.params.id);
+    return d;
+  });
+
+  route("DELETE", `${r.name}/:id`, r.write, async (c) => {
+    const s = await scoped(c, r.name);
+    await s.must(c.params.id, {}, r.label);
+    for (const [col, field] of r.usedBy ?? [])
+      if (await (await scoped(c, col)).get({ [field]: c.params.id }))
+        throw new HttpError(409, `This ${r.label.toLowerCase()} is in use and cannot be deleted`);
+    await s.remove({ _id: c.params.id });
+    await audit(c, `${r.name}.deleted`, r.name, c.params.id);
+    return { ok: true };
+  });
+}
+
+// people who can own deals and follow-ups (no emails or roles exposed)
+route("GET", "people", "crm:read", async (c) => ({ items: (await (await scoped(c, "users")).find({ active: true }).toArray()).map((u) => ({ _id: u._id, name: u.name })) }));
+
+export { stateCode };

@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Stock Manager — CRM &amp; Sales Documents</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800;900&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #F5F2EA; --surface: #FFFFFF; --surface-2: #FBF9F3;
+    --ink: #211E1A; --ink-soft: #6B6459; --ink-faint: #9A9384;
+    --border: #E1DACA; --border-strong: #CFC5AE;
+    --accent: #C1571F; --accent-dark: #9C441A; --accent-ink: #FFFFFF; --accent-tint: #F7E4D6;
+    --steel: #3F5459; --steel-tint: #E4EBEC;
+    --moss: #5C6B3B; --moss-tint: #E7ECD8;
+    --amber: #A9780C; --amber-tint: #F4E7C6;
+    --brick: #93332A; --brick-tint: #F2DAD6;
+    --sidebar: #211E1A; --sidebar-2: #2B2723; --sidebar-ink: #E9E3D6; --sidebar-ink-soft: #948C7C;
+    --radius-sm: 4px; --radius-md: 8px;
+    --font-display: 'Archivo', sans-serif;
+    --font-body: 'IBM Plex Sans', sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
+  }
+  *{ box-sizing: border-box; margin:0; padding:0; }
+  body{ font-family: var(--font-body); background:#DAD3C0; color:var(--ink); -webkit-font-smoothing:antialiased; padding:40px 0 80px; }
+  .frame-label{ max-width:1180px; margin:0 auto 12px; padding:0 24px; font-family:var(--font-mono); font-size:12px; letter-spacing:0.08em; text-transform:uppercase; color:#6B6459; }
+  .frame{ max-width:1180px; margin:0 auto 56px; border:1px solid #C9C1AC; }
+
+  .app-shell{ display:grid; grid-template-columns:232px 1fr; min-height:700px; background:var(--bg); }
+  .sidebar{ background:var(--sidebar); color:var(--sidebar-ink); padding:22px 16px; display:flex; flex-direction:column; }
+  .side-brand{ display:flex; align-items:center; gap:10px; padding:4px 6px 22px; margin-bottom:18px; border-bottom:1px solid #3A362F; }
+  .stamp-mark{ width:30px; height:30px; border:2px solid var(--sidebar-ink); color:var(--sidebar-ink); border-radius:50%; display:flex; align-items:center; justify-content:center; font-family:var(--font-display); font-weight:900; font-size:11px; transform:rotate(-4deg); flex-shrink:0; }
+  .side-brand-text{ font-family:var(--font-display); font-weight:800; font-size:14px; letter-spacing:-0.01em; line-height:1.2; }
+  .side-brand-text span{ display:block; font-family:var(--font-mono); font-weight:400; font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--sidebar-ink-soft); margin-top:2px; }
+  .side-section-label{ font-family:var(--font-mono); font-size:10px; letter-spacing:0.1em; text-transform:uppercase; color:var(--sidebar-ink-soft); padding:14px 10px 8px; }
+  .side-nav{ list-style:none; }
+  .side-nav li{ margin-bottom:2px; }
+  .side-nav a{ display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:var(--radius-sm); color:var(--sidebar-ink-soft); text-decoration:none; font-size:13px; font-weight:500; }
+  .side-nav a .dot{ width:5px; height:5px; border-radius:50%; background:currentColor; opacity:0.5; flex-shrink:0; }
+  .side-nav a.active{ background:var(--sidebar-2); color:var(--sidebar-ink); }
+  .side-nav a.active .dot{ background:var(--accent); opacity:1; }
+  .sidebar-foot{ margin-top:auto; padding-top:16px; border-top:1px solid #3A362F; display:flex; align-items:center; gap:10px; }
+  .avatar{ width:32px; height:32px; border-radius:50%; background:var(--accent-tint); color:var(--accent-dark); font-family:var(--font-mono); font-weight:600; font-size:12px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .avatar.sm{ width:26px; height:26px; font-size:10.5px; }
+  .sidebar-foot-name{ font-size:12.5px; font-weight:600; color:var(--sidebar-ink); }
+  .sidebar-foot-role{ font-family:var(--font-mono); font-size:10px; color:var(--sidebar-ink-soft); text-transform:uppercase; letter-spacing:0.05em; }
+
+  .main{ display:flex; flex-direction:column; }
+  .topbar{ height:60px; display:flex; align-items:center; justify-content:space-between; padding:0 28px; border-bottom:1px solid var(--border); background:var(--surface); }
+  .breadcrumb{ font-family:var(--font-mono); font-size:12px; color:var(--ink-faint); }
+  .breadcrumb b{ color:var(--ink); font-weight:600; }
+  .topbar-right{ display:flex; align-items:center; gap:14px; }
+
+  .content{ padding:28px; }
+  .page-head{ display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:22px; }
+  .page-eyebrow{ font-family:var(--font-mono); font-size:11px; letter-spacing:0.1em; text-transform:uppercase; color:var(--ink-faint); margin-bottom:4px; }
+  .page-title{ font-family:var(--font-display); font-weight:800; font-size:24px; letter-spacing:-0.01em; }
+  .btn-accent-sm{ height:38px; padding:0 16px; background:var(--accent); color:#fff; border:none; border-radius:var(--radius-sm); font-family:var(--font-body); font-weight:600; font-size:13px; cursor:pointer; white-space:nowrap; }
+  .btn-secondary{ height:38px; padding:0 16px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface); font-weight:500; font-size:13px; cursor:pointer; white-space:nowrap; }
+  .head-actions{ display:flex; gap:10px; }
+
+  .panel{ background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-md); overflow:hidden; }
+  table{ width:100%; border-collapse:collapse; }
+  thead th{ text-align:left; font-family:var(--font-mono); font-size:10.5px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-faint); font-weight:500; padding:10px 20px; border-bottom:1px solid var(--border); background:var(--surface-2); }
+  tbody td{ padding:13px 20px; border-bottom:1px solid var(--border); font-size:13.5px; vertical-align:middle; }
+  tbody tr:last-child td{ border-bottom:none; }
+  .item-name{ font-weight:600; }
+  .item-sku{ font-family:var(--font-mono); font-size:12px; color:var(--ink-faint); margin-top:2px; }
+  .qty{ font-family:var(--font-mono); font-weight:600; }
+
+  .stamp{ display:inline-flex; align-items:center; gap:5px; font-family:var(--font-mono); font-size:10.5px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; padding:4px 9px; border:1.5px solid currentColor; border-radius:3px; transform:rotate(-2deg); background:transparent; white-space:nowrap; }
+  .stamp.ok{ color:var(--moss); } .stamp.pending{ color:var(--amber); } .stamp.low{ color:var(--brick); } .stamp.failed{ color:var(--brick); } .stamp.draft{ color:var(--ink-faint); border-color:var(--border-strong); } .stamp.partial{ color:var(--steel); }
+
+  .row-actions{ display:flex; gap:6px; justify-content:flex-end; }
+  .icon-btn{ width:28px; height:28px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface); color:var(--ink-soft); display:flex; align-items:center; justify-content:center; font-size:13px; cursor:pointer; flex-shrink:0; }
+
+  .filters-bar{ display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap; align-items:center; }
+  .search-input{ position:relative; }
+  .search-input span{ position:absolute; left:11px; top:50%; transform:translateY(-50%); color:var(--ink-faint); font-size:13px; }
+  .search-input input{ width:240px; height:36px; padding:0 12px 0 30px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface); font-size:13px; font-family:var(--font-body); }
+  .select{ height:36px; padding:0 10px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface); font-size:13px; font-family:var(--font-body); color:var(--ink-soft); }
+
+  .field label{ display:block; font-size:12px; font-weight:500; color:var(--ink-soft); margin-bottom:6px; }
+  .field input, .field select, .field textarea{ width:100%; height:42px; padding:0 12px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface-2); font-family:var(--font-body); font-size:14px; color:var(--ink); }
+  .field textarea{ height:76px; padding:10px 12px; resize:none; font-family:var(--font-body); }
+
+  /* ---- customer directory ---- */
+  .cust-name-cell{ display:flex; align-items:center; gap:12px; }
+  .tag-row{ display:flex; gap:6px; }
+  .tag{ font-size:11px; font-weight:500; padding:3px 8px; border-radius:10px; background:var(--surface-2); border:1px solid var(--border); color:var(--ink-soft); }
+
+  /* ---- customer profile ---- */
+  .profile-layout{ display:grid; grid-template-columns:300px 1fr; gap:20px; align-items:start; }
+  .profile-card{ background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-md); padding:20px; }
+  .profile-avatar{ width:52px; height:52px; border-radius:50%; background:var(--accent-tint); color:var(--accent-dark); font-family:var(--font-display); font-weight:800; font-size:18px; display:flex; align-items:center; justify-content:center; margin-bottom:12px; }
+  .profile-name{ font-family:var(--font-display); font-weight:800; font-size:17px; margin-bottom:2px; }
+  .profile-sub{ font-size:12.5px; color:var(--ink-soft); margin-bottom:16px; }
+  .profile-meta-row{ display:flex; justify-content:space-between; padding:9px 0; border-top:1px solid var(--border); font-size:12.5px; }
+  .profile-meta-row span:first-child{ color:var(--ink-faint); }
+  .profile-meta-row span:last-child{ font-weight:500; text-align:right; }
+  .contact-item{ display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--border); }
+  .contact-item:first-of-type{ border-top:none; }
+  .contact-name{ font-size:13px; font-weight:600; }
+  .contact-role{ font-size:11.5px; color:var(--ink-faint); }
+  .section-title{ font-weight:700; font-size:13.5px; margin-bottom:12px; }
+  .followup-item{ display:flex; align-items:flex-start; gap:12px; padding:12px 0; border-bottom:1px solid var(--border); }
+  .followup-item:last-child{ border-bottom:none; }
+  .followup-check{ width:18px; height:18px; border:1.5px solid var(--border-strong); border-radius:50%; flex-shrink:0; margin-top:2px; }
+  .followup-type{ font-family:var(--font-mono); font-size:10px; letter-spacing:0.06em; text-transform:uppercase; color:var(--steel); margin-bottom:2px; }
+  .followup-note{ font-size:13px; }
+  .followup-due{ font-size:11.5px; color:var(--ink-faint); margin-top:2px; }
+
+  /* ---- kanban ---- */
+  .kanban{ display:grid; grid-template-columns:repeat(5,1fr); gap:12px; align-items:start; }
+  .kanban-col{ background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-md); padding:12px; min-height:400px; }
+  .kanban-col-head{ display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding:0 2px; }
+  .kanban-col-title{ font-family:var(--font-mono); font-size:11px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-soft); font-weight:600; }
+  .kanban-col-count{ font-family:var(--font-mono); font-size:11px; color:var(--ink-faint); background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:1px 7px; }
+  .kanban-card{ background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px; margin-bottom:10px; cursor:grab; }
+  .kanban-card-title{ font-weight:600; font-size:13px; margin-bottom:6px; }
+  .kanban-card-cust{ font-size:11.5px; color:var(--ink-soft); margin-bottom:10px; }
+  .kanban-card-foot{ display:flex; justify-content:space-between; align-items:center; }
+  .kanban-card-value{ font-family:var(--font-mono); font-weight:600; font-size:13px; }
+  .kanban-col.won .kanban-col-title{ color:var(--moss); }
+  .kanban-col.lost .kanban-col-title{ color:var(--brick); }
+  .kanban-card.lost{ opacity:0.6; }
+
+  /* ---- document builder ---- */
+  .builder-layout{ display:grid; grid-template-columns:1fr 300px; gap:20px; align-items:start; }
+  .builder-header-panel{ background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-md); padding:20px; margin-bottom:16px; }
+  .builder-row{ display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .line-items-panel{ background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-md); overflow:hidden; }
+  .li-table{ width:100%; border-collapse:collapse; }
+  .li-table th{ text-align:left; font-family:var(--font-mono); font-size:10px; letter-spacing:0.05em; text-transform:uppercase; color:var(--ink-faint); font-weight:500; padding:9px 12px; border-bottom:1px solid var(--border); background:var(--surface-2); }
+  .li-table td{ padding:8px 12px; border-bottom:1px solid var(--border); vertical-align:middle; }
+  .li-table input, .li-table select{ width:100%; height:34px; padding:0 8px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface-2); font-family:var(--font-body); font-size:12.5px; }
+  .li-table input.mono{ font-family:var(--font-mono); text-align:right; }
+  .li-amount{ font-family:var(--font-mono); font-weight:600; font-size:13px; text-align:right; display:block; }
+  .li-remove{ width:24px; height:24px; border:none; background:transparent; color:var(--ink-faint); cursor:pointer; font-size:14px; }
+  .add-line-row{ padding:12px; }
+  .add-line-btn{ font-size:12.5px; font-weight:600; color:var(--accent-dark); background:none; border:none; cursor:pointer; display:flex; align-items:center; gap:6px; }
+
+  .totals-card{ background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-md); padding:20px; }
+  .totals-row{ display:flex; justify-content:space-between; padding:8px 0; font-size:13px; }
+  .totals-row.grand{ border-top:1px solid var(--border); margin-top:6px; padding-top:14px; font-weight:700; font-size:16px; }
+  .totals-row.grand .totals-value{ color:var(--accent-dark); font-family:var(--font-display); }
+  .totals-label{ color:var(--ink-soft); }
+  .totals-value{ font-family:var(--font-mono); font-weight:600; }
+  .builder-actions{ display:flex; flex-direction:column; gap:8px; margin-top:18px; }
+
+  /* ---- pdf preview (paper sheet) ---- */
+  .pdf-sheet-wrap{ background:#DAD3C0; padding:32px; display:flex; justify-content:center; }
+  .pdf-sheet{ width:620px; background:#fff; padding:44px 40px; box-shadow:0 2px 16px rgba(33,30,26,0.18); font-family:var(--font-body); }
+  .pdf-company{ font-size:16px; font-weight:700; color:var(--ink); }
+  .pdf-company-sub{ font-size:10.5px; color:var(--ink-soft); margin-top:2px; }
+  .pdf-rule{ height:2px; background:var(--accent); margin:14px 0 18px; }
+  .pdf-title{ font-family:var(--font-display); font-weight:800; font-size:19px; letter-spacing:0.02em; }
+  .pdf-meta{ font-size:11px; color:var(--ink-soft); margin-top:3px; }
+  .pdf-party{ margin-top:20px; }
+  .pdf-party-label{ font-family:var(--font-mono); font-size:9.5px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-faint); }
+  .pdf-party-name{ font-weight:600; font-size:13px; margin-top:4px; }
+  .pdf-party-detail{ font-size:11px; color:var(--ink-soft); margin-top:3px; }
+  .pdf-table{ width:100%; border-collapse:collapse; margin-top:22px; }
+  .pdf-table th{ font-family:var(--font-mono); font-size:9px; letter-spacing:0.04em; text-transform:uppercase; color:var(--ink-faint); text-align:left; padding-bottom:8px; border-bottom:1px solid var(--border-strong); font-weight:500; }
+  .pdf-table td{ font-size:11.5px; padding:7px 0; border-bottom:1px solid var(--border); }
+  .pdf-table .num{ text-align:right; font-family:var(--font-mono); }
+  .pdf-totals{ margin-top:14px; margin-left:auto; width:220px; }
+  .pdf-totals-row{ display:flex; justify-content:space-between; font-size:11.5px; padding:5px 0; color:var(--ink-soft); }
+  .pdf-totals-row.grand{ font-size:14px; font-weight:700; color:var(--ink); border-top:1px solid var(--border-strong); margin-top:4px; padding-top:10px; }
+  .pdf-totals-row.grand .pdf-amt{ color:var(--accent-dark); }
+  .pdf-footer{ margin-top:28px; font-size:10.5px; color:var(--ink-soft); line-height:1.6; }
+  .pdf-footer b{ display:block; font-family:var(--font-mono); font-size:9px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-faint); margin-bottom:4px; }
+  .pdf-toolbar{ display:flex; justify-content:space-between; align-items:center; padding:14px 20px; border-bottom:1px solid var(--border); background:var(--surface); }
+
+  /* ---- modal ---- */
+  .modal-overlay{ background:rgba(33,30,26,0.55); min-height:640px; display:flex; align-items:center; justify-content:center; padding:40px; }
+  .modal{ width:420px; background:var(--surface); border-radius:var(--radius-md); overflow:hidden; }
+  .modal-head{ display:flex; justify-content:space-between; align-items:center; padding:18px 22px; border-bottom:1px solid var(--border); }
+  .modal-title{ font-family:var(--font-display); font-weight:800; font-size:17px; }
+  .modal-close{ width:26px; height:26px; border:none; background:transparent; font-size:16px; color:var(--ink-faint); cursor:pointer; }
+  .modal-body{ padding:22px; }
+  .modal-foot{ padding:16px 22px; border-top:1px solid var(--border); display:flex; justify-content:flex-end; gap:10px; }
+  .field-hint{ font-size:11.5px; color:var(--ink-faint); margin-top:5px; }
+
+  /* ---- payment progress ---- */
+  .pay-progress{ background:var(--surface-2); border-radius:999px; height:8px; overflow:hidden; margin:10px 0 6px; }
+  .pay-progress-fill{ height:100%; background:var(--moss); border-radius:999px; }
+  .pay-summary{ display:flex; justify-content:space-between; font-size:11.5px; color:var(--ink-soft); }
+  .invoice-summary-card{ background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-md); padding:20px; margin-bottom:14px; }
+</style>
+</head>
+<body>
+
+<div class="frame-label">14 — Customers</div>
+<div class="frame"><div class="app-shell">
+  <aside class="sidebar">
+    <div class="side-brand"><div class="stamp-mark">SM</div><div class="side-brand-text">Stock Manager<span>Lucid Concrete</span></div></div>
+    <div class="side-section-label">Operations</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Dashboard</a></li><li><a href="#"><span class="dot"></span>Stock items</a></li><li><a href="#"><span class="dot"></span>Transactions</a></li><li><a href="#"><span class="dot"></span>Warehouses</a></li></ul>
+    <div class="side-section-label">Sales &amp; CRM</div>
+    <ul class="side-nav">
+      <li><a href="#" class="active"><span class="dot"></span>Customers</a></li>
+      <li><a href="#"><span class="dot"></span>Pipeline</a></li>
+      <li><a href="#"><span class="dot"></span>Follow-ups</a></li>
+      <li><a href="#"><span class="dot"></span>Quotations</a></li>
+      <li><a href="#"><span class="dot"></span>Proforma invoices</a></li>
+      <li><a href="#"><span class="dot"></span>Invoices</a></li>
+    </ul>
+    <div class="side-section-label">Purchasing</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Vendors</a></li><li><a href="#"><span class="dot"></span>Purchase orders</a></li></ul>
+    <div class="side-section-label">Administration</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Users</a></li><li><a href="#"><span class="dot"></span>Roles &amp; permissions</a></li></ul>
+    <div class="sidebar-foot"><div class="avatar">VL</div><div><div class="sidebar-foot-name">Vash</div><div class="sidebar-foot-role">Super admin</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="topbar"><div class="breadcrumb">Stock Manager / <b>Customers</b></div><div class="topbar-right"><div class="avatar">VL</div></div></div>
+    <div class="content">
+      <div class="page-head"><div><div class="page-eyebrow">48 customers</div><div class="page-title">Customers</div></div><button class="btn-accent-sm">+ Add customer</button></div>
+      <div class="filters-bar"><div class="search-input"><span>⌕</span><input placeholder="Search by name or GSTIN" /></div><select class="select"><option>All cities</option></select></div>
+      <div class="panel">
+        <table>
+          <thead><tr><th>Customer</th><th>City</th><th>GSTIN</th><th>Open deals</th><th>Last invoice</th><th></th></tr></thead>
+          <tbody>
+            <tr><td><div class="cust-name-cell"><div class="avatar sm">RB</div><div><div class="item-name">Rajlaxmi Builders</div><div class="item-sku">contact@rajlaxmi.in</div></div></div></td><td>Jodhpur</td><td class="item-sku">08AAACR1234M1Z5</td><td>2</td><td class="item-sku">15 Jul, ₹2.4L</td><td><div class="row-actions"><div class="icon-btn">→</div></div></td></tr>
+            <tr><td><div class="cust-name-cell"><div class="avatar sm">SI</div><div><div class="item-name">Shreeji Infra</div><div class="item-sku">accounts@shreeji.co.in</div></div></div></td><td>Jaipur</td><td class="item-sku">08AABCS5678N1Z2</td><td>1</td><td class="item-sku">12 Jul, ₹86K</td><td><div class="row-actions"><div class="icon-btn">→</div></div></td></tr>
+            <tr><td><div class="cust-name-cell"><div class="avatar sm">MC</div><div><div class="item-name">Marwar Contractors</div><div class="item-sku">office@marwarcon.in</div></div></div></td><td>Udaipur</td><td class="item-sku">08AADCM9012P1Z8</td><td>0</td><td class="item-sku">02 Jul, ₹1.1L</td><td><div class="row-actions"><div class="icon-btn">→</div></div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<div class="frame-label">15 — Customer profile</div>
+<div class="frame"><div class="app-shell">
+  <aside class="sidebar">
+    <div class="side-brand"><div class="stamp-mark">SM</div><div class="side-brand-text">Stock Manager<span>Lucid Concrete</span></div></div>
+    <div class="side-section-label">Operations</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Dashboard</a></li><li><a href="#"><span class="dot"></span>Stock items</a></li><li><a href="#"><span class="dot"></span>Transactions</a></li><li><a href="#"><span class="dot"></span>Warehouses</a></li></ul>
+    <div class="side-section-label">Sales &amp; CRM</div>
+    <ul class="side-nav"><li><a href="#" class="active"><span class="dot"></span>Customers</a></li><li><a href="#"><span class="dot"></span>Pipeline</a></li><li><a href="#"><span class="dot"></span>Follow-ups</a></li><li><a href="#"><span class="dot"></span>Quotations</a></li><li><a href="#"><span class="dot"></span>Proforma invoices</a></li><li><a href="#"><span class="dot"></span>Invoices</a></li></ul>
+    <div class="side-section-label">Purchasing</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Vendors</a></li><li><a href="#"><span class="dot"></span>Purchase orders</a></li></ul>
+    <div class="side-section-label">Administration</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Users</a></li><li><a href="#"><span class="dot"></span>Roles &amp; permissions</a></li></ul>
+    <div class="sidebar-foot"><div class="avatar">VL</div><div><div class="sidebar-foot-name">Vash</div><div class="sidebar-foot-role">Super admin</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="topbar"><div class="breadcrumb">Customers / <b>Rajlaxmi Builders</b></div><div class="topbar-right"><button class="btn-accent-sm">+ New quotation</button></div></div>
+    <div class="content">
+      <div class="profile-layout">
+        <div>
+          <div class="profile-card">
+            <div class="profile-avatar">RB</div>
+            <div class="profile-name">Rajlaxmi Builders</div>
+            <div class="profile-sub">Jodhpur, Rajasthan</div>
+            <div class="profile-meta-row"><span>GSTIN</span><span>08AAACR1234M1Z5</span></div>
+            <div class="profile-meta-row"><span>Phone</span><span>+91 98280 44120</span></div>
+            <div class="profile-meta-row"><span>Email</span><span>contact@rajlaxmi.in</span></div>
+            <div class="profile-meta-row"><span>Lifetime value</span><span>₹18.6L</span></div>
+          </div>
+          <div class="profile-card" style="margin-top:14px">
+            <div class="section-title">Contacts</div>
+            <div class="contact-item"><div class="avatar sm">DK</div><div><div class="contact-name">Deepak Kothari</div><div class="contact-role">Purchase Manager · Primary</div></div></div>
+            <div class="contact-item"><div class="avatar sm">AS</div><div><div class="contact-name">Anita Sharma</div><div class="contact-role">Accounts</div></div></div>
+          </div>
+        </div>
+        <div>
+          <div class="profile-card" style="margin-bottom:14px">
+            <div class="section-title">Open follow-ups</div>
+            <div class="followup-item"><div class="followup-check"></div><div><div class="followup-type">Call</div><div class="followup-note">Confirm quantity for next site delivery</div><div class="followup-due">Due tomorrow, 11:00 AM</div></div></div>
+            <div class="followup-item"><div class="followup-check"></div><div><div class="followup-type">Site visit</div><div class="followup-note">Review admixture dosage at Phase 2 site</div><div class="followup-due">Due 18 Jul</div></div></div>
+          </div>
+          <div class="profile-card" style="margin-bottom:14px">
+            <div class="section-title">Deals</div>
+            <table>
+              <thead><tr><th>Deal</th><th>Stage</th><th>Value</th></tr></thead>
+              <tbody>
+                <tr><td>Phase 2 tower — bulk cement supply</td><td><span class="stamp pending">Negotiation</span></td><td class="qty">₹9.2L</td></tr>
+                <tr><td>Admixture annual contract</td><td><span class="stamp ok">Quoted</span></td><td class="qty">₹3.1L</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="profile-card">
+            <div class="section-title">Recent documents</div>
+            <table>
+              <thead><tr><th>Document</th><th>Date</th><th>Status</th><th>Amount</th></tr></thead>
+              <tbody>
+                <tr><td class="item-sku">INV-2026-27-0042</td><td class="item-sku">15 Jul</td><td><span class="stamp ok">Paid</span></td><td class="qty">₹2,40,000</td></tr>
+                <tr><td class="item-sku">PI-2026-27-0051</td><td class="item-sku">10 Jul</td><td><span class="stamp pending">Sent</span></td><td class="qty">₹9,20,000</td></tr>
+                <tr><td class="item-sku">QUO-2026-27-0088</td><td class="item-sku">28 Jun</td><td><span class="stamp draft">Draft</span></td><td class="qty">₹3,10,000</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<div class="frame-label">16 — Pipeline (deals kanban)</div>
+<div class="frame"><div class="app-shell">
+  <aside class="sidebar">
+    <div class="side-brand"><div class="stamp-mark">SM</div><div class="side-brand-text">Stock Manager<span>Lucid Concrete</span></div></div>
+    <div class="side-section-label">Operations</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Dashboard</a></li><li><a href="#"><span class="dot"></span>Stock items</a></li><li><a href="#"><span class="dot"></span>Transactions</a></li><li><a href="#"><span class="dot"></span>Warehouses</a></li></ul>
+    <div class="side-section-label">Sales &amp; CRM</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Customers</a></li><li><a href="#" class="active"><span class="dot"></span>Pipeline</a></li><li><a href="#"><span class="dot"></span>Follow-ups</a></li><li><a href="#"><span class="dot"></span>Quotations</a></li><li><a href="#"><span class="dot"></span>Proforma invoices</a></li><li><a href="#"><span class="dot"></span>Invoices</a></li></ul>
+    <div class="side-section-label">Purchasing</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Vendors</a></li><li><a href="#"><span class="dot"></span>Purchase orders</a></li></ul>
+    <div class="side-section-label">Administration</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Users</a></li><li><a href="#"><span class="dot"></span>Roles &amp; permissions</a></li></ul>
+    <div class="sidebar-foot"><div class="avatar">VL</div><div><div class="sidebar-foot-name">Vash</div><div class="sidebar-foot-role">Super admin</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="topbar"><div class="breadcrumb">Stock Manager / <b>Pipeline</b></div><div class="topbar-right"><div class="avatar">VL</div></div></div>
+    <div class="content">
+      <div class="page-head"><div><div class="page-eyebrow">₹28.4L in open pipeline</div><div class="page-title">Pipeline</div></div><button class="btn-accent-sm">+ Add deal</button></div>
+      <div class="kanban">
+        <div class="kanban-col">
+          <div class="kanban-col-head"><span class="kanban-col-title">New</span><span class="kanban-col-count">3</span></div>
+          <div class="kanban-card"><div class="kanban-card-title">10mm aggregate — trial order</div><div class="kanban-card-cust">Vinayak Traders</div><div class="kanban-card-foot"><span class="kanban-card-value">₹1.2L</span><div class="avatar sm">PS</div></div></div>
+          <div class="kanban-card"><div class="kanban-card-title">TMT rebar enquiry</div><div class="kanban-card-cust">New lead — IndiaMART</div><div class="kanban-card-foot"><span class="kanban-card-value">₹4.6L</span><div class="avatar sm">RK</div></div></div>
+        </div>
+        <div class="kanban-col">
+          <div class="kanban-col-head"><span class="kanban-col-title">Contacted</span><span class="kanban-col-count">2</span></div>
+          <div class="kanban-card"><div class="kanban-card-title">Cement — monthly supply</div><div class="kanban-card-cust">Shreeji Infra</div><div class="kanban-card-foot"><span class="kanban-card-value">₹6.0L</span><div class="avatar sm">VL</div></div></div>
+        </div>
+        <div class="kanban-col">
+          <div class="kanban-col-head"><span class="kanban-col-title">Quoted</span><span class="kanban-col-count">2</span></div>
+          <div class="kanban-card"><div class="kanban-card-title">Admixture annual contract</div><div class="kanban-card-cust">Rajlaxmi Builders</div><div class="kanban-card-foot"><span class="kanban-card-value">₹3.1L</span><div class="avatar sm">VL</div></div></div>
+        </div>
+        <div class="kanban-col">
+          <div class="kanban-col-head"><span class="kanban-col-title">Negotiation</span><span class="kanban-col-count">1</span></div>
+          <div class="kanban-card"><div class="kanban-card-title">Phase 2 tower — bulk cement</div><div class="kanban-card-cust">Rajlaxmi Builders</div><div class="kanban-card-foot"><span class="kanban-card-value">₹9.2L</span><div class="avatar sm">VL</div></div></div>
+        </div>
+        <div class="kanban-col won">
+          <div class="kanban-col-head"><span class="kanban-col-title">Won</span><span class="kanban-col-count">4</span></div>
+          <div class="kanban-card"><div class="kanban-card-title">River sand — Q2 supply</div><div class="kanban-card-cust">Marwar Contractors</div><div class="kanban-card-foot"><span class="kanban-card-value">₹1.1L</span><div class="avatar sm">RK</div></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<div class="frame-label">17 — Follow-ups</div>
+<div class="frame"><div class="app-shell">
+  <aside class="sidebar">
+    <div class="side-brand"><div class="stamp-mark">SM</div><div class="side-brand-text">Stock Manager<span>Lucid Concrete</span></div></div>
+    <div class="side-section-label">Operations</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Dashboard</a></li><li><a href="#"><span class="dot"></span>Stock items</a></li><li><a href="#"><span class="dot"></span>Transactions</a></li><li><a href="#"><span class="dot"></span>Warehouses</a></li></ul>
+    <div class="side-section-label">Sales &amp; CRM</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Customers</a></li><li><a href="#"><span class="dot"></span>Pipeline</a></li><li><a href="#" class="active"><span class="dot"></span>Follow-ups</a></li><li><a href="#"><span class="dot"></span>Quotations</a></li><li><a href="#"><span class="dot"></span>Proforma invoices</a></li><li><a href="#"><span class="dot"></span>Invoices</a></li></ul>
+    <div class="side-section-label">Purchasing</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Vendors</a></li><li><a href="#"><span class="dot"></span>Purchase orders</a></li></ul>
+    <div class="side-section-label">Administration</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Users</a></li><li><a href="#"><span class="dot"></span>Roles &amp; permissions</a></li></ul>
+    <div class="sidebar-foot"><div class="avatar">VL</div><div><div class="sidebar-foot-name">Vash</div><div class="sidebar-foot-role">Super admin</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="topbar"><div class="breadcrumb">Stock Manager / <b>Follow-ups</b></div><div class="topbar-right"><div class="avatar">VL</div></div></div>
+    <div class="content">
+      <div class="page-head"><div><div class="page-eyebrow">4 due this week</div><div class="page-title">Follow-ups</div></div><button class="btn-accent-sm">+ Add follow-up</button></div>
+      <div class="filters-bar"><div class="select">All types</div><select class="select"><option>All owners</option></select><select class="select"><option>Upcoming</option></select></div>
+      <div class="panel" style="padding:8px 20px">
+        <div class="followup-item"><div class="followup-check"></div><div style="flex:1"><div class="followup-type">Call</div><div class="followup-note">Confirm quantity for next site delivery — Rajlaxmi Builders</div><div class="followup-due">Due tomorrow, 11:00 AM · Vash</div></div><button class="btn-secondary">Mark done</button></div>
+        <div class="followup-item"><div class="followup-check"></div><div style="flex:1"><div class="followup-type">Site visit</div><div class="followup-note">Review admixture dosage at Phase 2 site — Rajlaxmi Builders</div><div class="followup-due">Due 18 Jul · Vash</div></div><button class="btn-secondary">Mark done</button></div>
+        <div class="followup-item"><div class="followup-check"></div><div style="flex:1"><div class="followup-type">Email</div><div class="followup-note">Send updated rate card — Shreeji Infra</div><div class="followup-due">Due 19 Jul · Priya S.</div></div><button class="btn-secondary">Mark done</button></div>
+        <div class="followup-item"><div class="followup-check"></div><div style="flex:1"><div class="followup-type">Call</div><div class="followup-note">Follow up on TMT rebar enquiry — new lead</div><div class="followup-due">Due 20 Jul · Ramesh K.</div></div><button class="btn-secondary">Mark done</button></div>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<div class="frame-label">18 — Quotations</div>
+<div class="frame"><div class="app-shell">
+  <aside class="sidebar">
+    <div class="side-brand"><div class="stamp-mark">SM</div><div class="side-brand-text">Stock Manager<span>Lucid Concrete</span></div></div>
+    <div class="side-section-label">Operations</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Dashboard</a></li><li><a href="#"><span class="dot"></span>Stock items</a></li><li><a href="#"><span class="dot"></span>Transactions</a></li><li><a href="#"><span class="dot"></span>Warehouses</a></li></ul>
+    <div class="side-section-label">Sales &amp; CRM</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Customers</a></li><li><a href="#"><span class="dot"></span>Pipeline</a></li><li><a href="#"><span class="dot"></span>Follow-ups</a></li><li><a href="#" class="active"><span class="dot"></span>Quotations</a></li><li><a href="#"><span class="dot"></span>Proforma invoices</a></li><li><a href="#"><span class="dot"></span>Invoices</a></li></ul>
+    <div class="side-section-label">Purchasing</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Vendors</a></li><li><a href="#"><span class="dot"></span>Purchase orders</a></li></ul>
+    <div class="side-section-label">Administration</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Users</a></li><li><a href="#"><span class="dot"></span>Roles &amp; permissions</a></li></ul>
+    <div class="sidebar-foot"><div class="avatar">VL</div><div><div class="sidebar-foot-name">Vash</div><div class="sidebar-foot-role">Super admin</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="topbar"><div class="breadcrumb">Stock Manager / <b>Quotations</b></div><div class="topbar-right"><div class="avatar">VL</div></div></div>
+    <div class="content">
+      <div class="page-head"><div><div class="page-eyebrow">88 quotations</div><div class="page-title">Quotations</div></div><button class="btn-accent-sm">+ New quotation</button></div>
+      <div class="filters-bar"><div class="search-input"><span>⌕</span><input placeholder="Search by number or customer" /></div><select class="select"><option>All statuses</option></select></div>
+      <div class="panel">
+        <table>
+          <thead><tr><th>Number</th><th>Customer</th><th>Issue date</th><th>Valid until</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            <tr><td class="item-sku">QUO-2026-27-0088</td><td>Rajlaxmi Builders</td><td class="item-sku">28 Jun</td><td class="item-sku">28 Jul</td><td class="qty">₹3,10,000</td><td><span class="stamp draft">Draft</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div><div class="icon-btn">···</div></div></td></tr>
+            <tr><td class="item-sku">QUO-2026-27-0087</td><td>Shreeji Infra</td><td class="item-sku">24 Jun</td><td class="item-sku">24 Jul</td><td class="qty">₹6,00,000</td><td><span class="stamp pending">Sent</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div><div class="icon-btn">···</div></div></td></tr>
+            <tr><td class="item-sku">QUO-2026-27-0086</td><td>Marwar Contractors</td><td class="item-sku">18 Jun</td><td class="item-sku">18 Jul</td><td class="qty">₹1,10,000</td><td><span class="stamp ok">Accepted</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div><div class="icon-btn">···</div></div></td></tr>
+            <tr><td class="item-sku">QUO-2026-27-0085</td><td>Vinayak Traders</td><td class="item-sku">10 Jun</td><td class="item-sku">10 Jul</td><td class="qty">₹1,20,000</td><td><span class="stamp low">Expired</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div><div class="icon-btn">···</div></div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<div class="frame-label">19 — New quotation (document builder)</div>
+<div class="frame"><div class="app-shell">
+  <aside class="sidebar">
+    <div class="side-brand"><div class="stamp-mark">SM</div><div class="side-brand-text">Stock Manager<span>Lucid Concrete</span></div></div>
+    <div class="side-section-label">Sales &amp; CRM</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Customers</a></li><li><a href="#"><span class="dot"></span>Pipeline</a></li><li><a href="#"><span class="dot"></span>Follow-ups</a></li><li><a href="#" class="active"><span class="dot"></span>Quotations</a></li><li><a href="#"><span class="dot"></span>Proforma invoices</a></li><li><a href="#"><span class="dot"></span>Invoices</a></li></ul>
+    <div class="side-section-label">Purchasing</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Vendors</a></li><li><a href="#"><span class="dot"></span>Purchase orders</a></li></ul>
+    <div class="sidebar-foot"><div class="avatar">VL</div><div><div class="sidebar-foot-name">Vash</div><div class="sidebar-foot-role">Super admin</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="topbar"><div class="breadcrumb">Quotations / <b>New quotation</b></div><div class="topbar-right"><div class="avatar">VL</div></div></div>
+    <div class="content">
+      <div class="page-head"><div><div class="page-eyebrow">Draft · Not yet numbered</div><div class="page-title">New quotation</div></div></div>
+      <div class="builder-layout">
+        <div>
+          <div class="builder-header-panel">
+            <div class="builder-row">
+              <div class="field"><label>Customer</label><select><option>Rajlaxmi Builders</option></select></div>
+              <div class="field"><label>Valid until</label><input type="text" value="28 Jul 2026" /></div>
+            </div>
+          </div>
+          <div class="line-items-panel">
+            <table class="li-table">
+              <thead><tr><th style="width:32%">Item</th><th>Qty</th><th>Unit</th><th>Rate</th><th>Disc %</th><th>Tax %</th><th>Amount</th><th></th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><input value="OPC 53 Grade Cement" /></td>
+                  <td><input class="mono" value="500" /></td>
+                  <td><input value="BAG" /></td>
+                  <td><input class="mono" value="380.00" /></td>
+                  <td><input class="mono" value="0" /></td>
+                  <td><input class="mono" value="18" /></td>
+                  <td><span class="li-amount">₹2,24,200</span></td>
+                  <td><button class="li-remove">✕</button></td>
+                </tr>
+                <tr>
+                  <td><input value="Concrete Admixture — Type G" /></td>
+                  <td><input class="mono" value="200" /></td>
+                  <td><input value="LTR" /></td>
+                  <td><input class="mono" value="210.00" /></td>
+                  <td><input class="mono" value="5" /></td>
+                  <td><input class="mono" value="18" /></td>
+                  <td><span class="li-amount">₹46,988</span></td>
+                  <td><button class="li-remove">✕</button></td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="add-line-row"><button class="add-line-btn">+ Add line item</button></div>
+          </div>
+          <div class="builder-header-panel" style="margin-top:16px; margin-bottom:0">
+            <div class="field"><label>Terms</label><textarea>Payment due within 30 days. Delivery within 5 working days of PO confirmation.</textarea></div>
+          </div>
+        </div>
+        <div>
+          <div class="totals-card">
+            <div class="totals-row"><span class="totals-label">Subtotal</span><span class="totals-value">₹2,29,000</span></div>
+            <div class="totals-row"><span class="totals-label">Tax (GST)</span><span class="totals-value">₹42,188</span></div>
+            <div class="totals-row grand"><span class="totals-label">Grand total</span><span class="totals-value">₹2,71,188</span></div>
+            <div class="builder-actions">
+              <button class="btn-accent-sm">Save &amp; download PDF</button>
+              <button class="btn-secondary">Save as draft</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<div class="frame-label">20 — Quotation PDF preview</div>
+<div class="frame">
+  <div class="pdf-toolbar"><div class="breadcrumb">QUO-2026-27-0088.pdf</div><div class="head-actions"><button class="btn-secondary">Print</button><button class="btn-accent-sm">Download</button></div></div>
+  <div class="pdf-sheet-wrap">
+    <div class="pdf-sheet">
+      <div class="pdf-company">Lucid Concrete Pvt Ltd</div>
+      <div class="pdf-company-sub">Boranada Industrial Area, Jodhpur, Rajasthan · GSTIN 08AAAAA0000A1Z5</div>
+      <div class="pdf-rule"></div>
+      <div class="pdf-title">QUOTATION</div>
+      <div class="pdf-meta">QUO-2026-27-0088 · 28 Jun 2026</div>
+      <div class="pdf-meta">Valid until: 28 Jul 2026</div>
+
+      <div class="pdf-party">
+        <div class="pdf-party-label">Quotation for</div>
+        <div class="pdf-party-name">Rajlaxmi Builders</div>
+        <div class="pdf-party-detail">Residency Road, Jodhpur, Rajasthan</div>
+        <div class="pdf-party-detail">GSTIN: 08AAACR1234M1Z5</div>
+      </div>
+
+      <table class="pdf-table">
+        <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Disc%</th><th class="num">Tax%</th><th class="num">Amount</th></tr></thead>
+        <tbody>
+          <tr><td>OPC 53 Grade Cement</td><td class="num">500 BAG</td><td class="num">₹380.00</td><td class="num">0%</td><td class="num">18%</td><td class="num">₹2,24,200</td></tr>
+          <tr><td>Concrete Admixture — Type G</td><td class="num">200 LTR</td><td class="num">₹210.00</td><td class="num">5%</td><td class="num">18%</td><td class="num">₹46,988</td></tr>
+        </tbody>
+      </table>
+
+      <div class="pdf-totals">
+        <div class="pdf-totals-row"><span>Subtotal</span><span>₹2,29,000</span></div>
+        <div class="pdf-totals-row"><span>Tax</span><span>₹42,188</span></div>
+        <div class="pdf-totals-row grand"><span>Total</span><span class="pdf-amt">₹2,71,188</span></div>
+      </div>
+
+      <div class="pdf-footer">
+        <b>Terms</b>
+        Payment due within 30 days. Delivery within 5 working days of PO confirmation.
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="frame-label">21 — Vendors &amp; Purchase orders</div>
+<div class="frame"><div class="app-shell">
+  <aside class="sidebar">
+    <div class="side-brand"><div class="stamp-mark">SM</div><div class="side-brand-text">Stock Manager<span>Lucid Concrete</span></div></div>
+    <div class="side-section-label">Sales &amp; CRM</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Customers</a></li><li><a href="#"><span class="dot"></span>Pipeline</a></li><li><a href="#"><span class="dot"></span>Follow-ups</a></li><li><a href="#"><span class="dot"></span>Quotations</a></li><li><a href="#"><span class="dot"></span>Proforma invoices</a></li><li><a href="#"><span class="dot"></span>Invoices</a></li></ul>
+    <div class="side-section-label">Purchasing</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Vendors</a></li><li><a href="#" class="active"><span class="dot"></span>Purchase orders</a></li></ul>
+    <div class="sidebar-foot"><div class="avatar">VL</div><div><div class="sidebar-foot-name">Vash</div><div class="sidebar-foot-role">Super admin</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="topbar"><div class="breadcrumb">Stock Manager / <b>Purchase orders</b></div><div class="topbar-right"><div class="avatar">VL</div></div></div>
+    <div class="content">
+      <div class="page-head"><div><div class="page-eyebrow">14 purchase orders</div><div class="page-title">Purchase orders</div></div><button class="btn-accent-sm">+ New purchase order</button></div>
+      <div class="filters-bar"><div class="search-input"><span>⌕</span><input placeholder="Search by number or vendor" /></div><select class="select"><option>All statuses</option></select></div>
+      <div class="panel">
+        <table>
+          <thead><tr><th>Number</th><th>Vendor</th><th>Expected delivery</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            <tr><td class="item-sku">PO-2026-27-0014</td><td>Shree Cement Ltd</td><td class="item-sku">20 Jul</td><td class="qty">₹4,80,000</td><td><span class="stamp pending">Sent</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div><div class="icon-btn">···</div></div></td></tr>
+            <tr><td class="item-sku">PO-2026-27-0013</td><td>Rajasthan Steel Traders</td><td class="item-sku">16 Jul</td><td class="qty">₹2,10,000</td><td><span class="stamp low">Partial</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div><div class="icon-btn">···</div></div></td></tr>
+            <tr><td class="item-sku">PO-2026-27-0012</td><td>Marwar Aggregates</td><td class="item-sku">05 Jul</td><td class="qty">₹96,000</td><td><span class="stamp ok">Received</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div><div class="icon-btn">···</div></div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<div class="frame-label">22 — Proforma invoices</div>
+<div class="frame"><div class="app-shell">
+  <aside class="sidebar">
+    <div class="side-brand"><div class="stamp-mark">SM</div><div class="side-brand-text">Stock Manager<span>Lucid Concrete</span></div></div>
+    <div class="side-section-label">Sales &amp; CRM</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Customers</a></li><li><a href="#"><span class="dot"></span>Pipeline</a></li><li><a href="#"><span class="dot"></span>Follow-ups</a></li><li><a href="#"><span class="dot"></span>Quotations</a></li><li><a href="#" class="active"><span class="dot"></span>Proforma invoices</a></li><li><a href="#"><span class="dot"></span>Invoices</a></li></ul>
+    <div class="side-section-label">Purchasing</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Vendors</a></li><li><a href="#"><span class="dot"></span>Purchase orders</a></li></ul>
+    <div class="sidebar-foot"><div class="avatar">VL</div><div><div class="sidebar-foot-name">Vash</div><div class="sidebar-foot-role">Super admin</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="topbar"><div class="breadcrumb">Stock Manager / <b>Proforma invoices</b></div><div class="topbar-right"><div class="avatar">VL</div></div></div>
+    <div class="content">
+      <div class="page-head"><div><div class="page-eyebrow">51 proforma invoices</div><div class="page-title">Proforma invoices</div></div><button class="btn-accent-sm">+ New proforma invoice</button></div>
+      <div class="filters-bar"><div class="search-input"><span>⌕</span><input placeholder="Search by number or customer" /></div><select class="select"><option>All statuses</option></select></div>
+      <div class="panel">
+        <table>
+          <thead><tr><th>Number</th><th>Customer</th><th>From quotation</th><th>Issue date</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            <tr><td class="item-sku">PI-2026-27-0051</td><td>Rajlaxmi Builders</td><td class="item-sku">QUO-...0086</td><td class="item-sku">10 Jul</td><td class="qty">₹9,20,000</td><td><span class="stamp pending">Sent</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div><div class="icon-btn">→</div></div></td></tr>
+            <tr><td class="item-sku">PI-2026-27-0050</td><td>Shreeji Infra</td><td class="item-sku">—</td><td class="item-sku">05 Jul</td><td class="qty">₹86,000</td><td><span class="stamp ok">Accepted</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div><div class="icon-btn">→</div></div></td></tr>
+            <tr><td class="item-sku">PI-2026-27-0049</td><td>Marwar Contractors</td><td class="item-sku">QUO-...0080</td><td class="item-sku">28 Jun</td><td class="qty">₹1,45,000</td><td><span class="stamp draft">Draft</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div><div class="icon-btn">→</div></div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<div class="frame-label">23 — Proforma invoice PDF preview (with convert action)</div>
+<div class="frame">
+  <div class="pdf-toolbar"><div class="breadcrumb">PI-2026-27-0051.pdf</div><div class="head-actions"><button class="btn-secondary">Print</button><button class="btn-secondary">Download</button><button class="btn-accent-sm">Convert to tax invoice →</button></div></div>
+  <div class="pdf-sheet-wrap">
+    <div class="pdf-sheet">
+      <div class="pdf-company">Lucid Concrete Pvt Ltd</div>
+      <div class="pdf-company-sub">Boranada Industrial Area, Jodhpur, Rajasthan · GSTIN 08AAAAA0000A1Z5</div>
+      <div class="pdf-rule"></div>
+      <div class="pdf-title">PROFORMA INVOICE</div>
+      <div class="pdf-meta">PI-2026-27-0051 · 10 Jul 2026</div>
+      <div class="pdf-meta">Valid until: 09 Aug 2026 · From QUO-2026-27-0086</div>
+
+      <div class="pdf-party">
+        <div class="pdf-party-label">Bill to</div>
+        <div class="pdf-party-name">Rajlaxmi Builders</div>
+        <div class="pdf-party-detail">Residency Road, Jodhpur, Rajasthan</div>
+        <div class="pdf-party-detail">GSTIN: 08AAACR1234M1Z5</div>
+      </div>
+
+      <table class="pdf-table">
+        <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Disc%</th><th class="num">Tax%</th><th class="num">Amount</th></tr></thead>
+        <tbody>
+          <tr><td>OPC 53 Grade Cement</td><td class="num">1,500 BAG</td><td class="num">₹380.00</td><td class="num">2%</td><td class="num">18%</td><td class="num">₹6,59,268</td></tr>
+          <tr><td>8mm TMT Rebar</td><td class="num">400 KG</td><td class="num">₹58.00</td><td class="num">0%</td><td class="num">18%</td><td class="num">₹2,73,760</td></tr>
+        </tbody>
+      </table>
+
+      <div class="pdf-totals">
+        <div class="pdf-totals-row"><span>Subtotal</span><span>₹7,79,932</span></div>
+        <div class="pdf-totals-row"><span>Tax</span><span>₹1,40,388</span></div>
+        <div class="pdf-totals-row grand"><span>Total</span><span class="pdf-amt">₹9,20,320</span></div>
+      </div>
+
+      <div class="pdf-footer">
+        <b>Terms</b>
+        50% advance on confirmation, balance before dispatch. Prices valid for 30 days.
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="frame-label">24 — Invoices</div>
+<div class="frame"><div class="app-shell">
+  <aside class="sidebar">
+    <div class="side-brand"><div class="stamp-mark">SM</div><div class="side-brand-text">Stock Manager<span>Lucid Concrete</span></div></div>
+    <div class="side-section-label">Sales &amp; CRM</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Customers</a></li><li><a href="#"><span class="dot"></span>Pipeline</a></li><li><a href="#"><span class="dot"></span>Follow-ups</a></li><li><a href="#"><span class="dot"></span>Quotations</a></li><li><a href="#"><span class="dot"></span>Proforma invoices</a></li><li><a href="#" class="active"><span class="dot"></span>Invoices</a></li></ul>
+    <div class="side-section-label">Purchasing</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Vendors</a></li><li><a href="#"><span class="dot"></span>Purchase orders</a></li></ul>
+    <div class="sidebar-foot"><div class="avatar">VL</div><div><div class="sidebar-foot-name">Vash</div><div class="sidebar-foot-role">Super admin</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="topbar"><div class="breadcrumb">Stock Manager / <b>Invoices</b></div><div class="topbar-right"><div class="avatar">VL</div></div></div>
+    <div class="content">
+      <div class="page-head"><div><div class="page-eyebrow">₹6.2L outstanding across 9 invoices</div><div class="page-title">Invoices</div></div><button class="btn-accent-sm">+ New invoice</button></div>
+      <div class="filters-bar"><div class="search-input"><span>⌕</span><input placeholder="Search by number or customer" /></div><select class="select"><option>All statuses</option></select></div>
+      <div class="panel">
+        <table>
+          <thead><tr><th>Number</th><th>Customer</th><th>Due date</th><th>Amount</th><th>Paid</th><th>Status</th><th>Tally</th><th></th></tr></thead>
+          <tbody>
+            <tr><td class="item-sku">INV-2026-27-0042</td><td>Rajlaxmi Builders</td><td class="item-sku">15 Aug</td><td class="qty">₹2,40,000</td><td class="qty">₹2,40,000</td><td><span class="stamp ok">Paid</span></td><td><span class="stamp ok">Synced</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div></div></td></tr>
+            <tr><td class="item-sku">INV-2026-27-0041</td><td>Shreeji Infra</td><td class="item-sku">10 Aug</td><td class="qty">₹86,000</td><td class="qty">₹40,000</td><td><span class="stamp partial">Partially paid</span></td><td><span class="stamp pending">Pending</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div></div></td></tr>
+            <tr><td class="item-sku">INV-2026-27-0040</td><td>Marwar Contractors</td><td class="item-sku">01 Jul</td><td class="qty">₹1,10,000</td><td class="qty">₹0</td><td><span class="stamp low">Overdue</span></td><td><span class="stamp failed">Failed</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div></div></td></tr>
+            <tr><td class="item-sku">INV-2026-27-0039</td><td>Vinayak Traders</td><td class="item-sku">28 Jul</td><td class="qty">₹1,20,000</td><td class="qty">₹0</td><td><span class="stamp pending">Issued</span></td><td><span class="stamp ok">Synced</span></td><td><div class="row-actions"><div class="icon-btn">⇩</div></div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<div class="frame-label">25 — Invoice detail (payment tracking)</div>
+<div class="frame"><div class="app-shell">
+  <aside class="sidebar">
+    <div class="side-brand"><div class="stamp-mark">SM</div><div class="side-brand-text">Stock Manager<span>Lucid Concrete</span></div></div>
+    <div class="side-section-label">Sales &amp; CRM</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Customers</a></li><li><a href="#"><span class="dot"></span>Pipeline</a></li><li><a href="#"><span class="dot"></span>Follow-ups</a></li><li><a href="#"><span class="dot"></span>Quotations</a></li><li><a href="#"><span class="dot"></span>Proforma invoices</a></li><li><a href="#" class="active"><span class="dot"></span>Invoices</a></li></ul>
+    <div class="side-section-label">Purchasing</div>
+    <ul class="side-nav"><li><a href="#"><span class="dot"></span>Vendors</a></li><li><a href="#"><span class="dot"></span>Purchase orders</a></li></ul>
+    <div class="sidebar-foot"><div class="avatar">VL</div><div><div class="sidebar-foot-name">Vash</div><div class="sidebar-foot-role">Super admin</div></div></div>
+  </aside>
+  <div class="main">
+    <div class="topbar"><div class="breadcrumb">Invoices / <b>INV-2026-27-0041</b></div><div class="topbar-right"><button class="btn-secondary">Download PDF</button></div></div>
+    <div class="content">
+      <div class="page-head"><div><div class="page-eyebrow">Shreeji Infra · Due 10 Aug 2026</div><div class="page-title">INV-2026-27-0041</div></div><button class="btn-accent-sm">+ Record payment</button></div>
+
+      <div class="builder-layout">
+        <div>
+          <div class="line-items-panel">
+            <table>
+              <thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Tax%</th><th>Amount</th></tr></thead>
+              <tbody>
+                <tr><td><div class="item-name">10mm Graded Aggregate</div></td><td class="qty">150 TON</td><td class="qty">₹480.00</td><td class="qty">18%</td><td class="qty">₹84,960</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <div class="invoice-summary-card">
+            <div class="totals-row"><span class="totals-label">Subtotal</span><span class="totals-value">₹72,000</span></div>
+            <div class="totals-row"><span class="totals-label">Tax</span><span class="totals-value">₹12,960</span></div>
+            <div class="totals-row grand"><span class="totals-label">Total</span><span class="totals-value">₹86,000</span></div>
+            <div class="pay-progress"><div class="pay-progress-fill" style="width:46%"></div></div>
+            <div class="pay-summary"><span>₹40,000 paid</span><span>₹46,000 due</span></div>
+          </div>
+          <div class="invoice-summary-card">
+            <div class="section-title" style="margin-bottom:10px">Payment history</div>
+            <div class="profile-meta-row" style="border-top:none; padding-top:0"><span>02 Jul</span><span>₹40,000</span></div>
+          </div>
+          <div class="invoice-summary-card">
+            <div class="section-title" style="margin-bottom:10px">Tally sync</div>
+            <div style="display:flex; align-items:center; gap:8px"><span class="stamp pending">Pending</span></div>
+            <button class="btn-secondary" style="width:100%; margin-top:12px">Sync to Tally</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<div class="frame-label">26 — Record payment (modal)</div>
+<div class="frame"><div class="modal-overlay">
+  <div class="modal">
+    <div class="modal-head"><div class="modal-title">Record payment</div><button class="modal-close">✕</button></div>
+    <div class="modal-body">
+      <div class="field" style="margin-bottom:16px"><label>Invoice</label><input value="INV-2026-27-0041 — Shreeji Infra" readonly /></div>
+      <div class="field" style="margin-bottom:16px"><label>Amount received</label><input value="46,000" /></div>
+      <div class="field" style="margin-bottom:16px"><label>Payment date</label><input value="15 Jul 2026" /></div>
+      <div class="field"><label>Reference (optional)</label><input placeholder="UTR / cheque number" /></div>
+      <div class="field-hint">Recording the full balance (₹46,000) will mark this invoice as Paid.</div>
+    </div>
+    <div class="modal-foot"><button class="btn-secondary">Cancel</button><button class="btn-accent-sm">Record payment</button></div>
+  </div>
+</div></div>
+
+</body>
+</html>
