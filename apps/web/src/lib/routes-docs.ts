@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Filter, ClientSession } from "mongodb";
-import { route, body, audit, scoped, pageArgs, searchRegex, inTransaction, id, Ctx, Doc } from "./api";
+import { route, body, audit, scoped, pageArgs, dateRange, searchRegex, inTransaction, id, Ctx, Doc } from "./api";
 import { mongo, HttpError } from "./core";
 import { computeTotals, financialYear, todayIST, toPaise, toMilli, LineInput } from "./money";
 import { text, opt, date, money, qty, percent, ref, stateCode, hsn } from "./fields";
@@ -27,7 +27,7 @@ const TRANSITIONS: Record<string, Record<string, string[]>> = {
 const lineSchema = z.strictObject({ description: text(200), hsn, itemId: ref.nullable().default(null), unit: text(12), qty, rate: money, discount: percent.default(0), tax: percent });
 const docSchema = z.strictObject({
   partyId: ref, dealId: ref.default(""), date, validUntil: z.union([date, z.literal("")]).default(""), dueDate: z.union([date, z.literal("")]).default(""), expectedDate: z.union([date, z.literal("")]).default(""),
-  placeOfSupply: stateCode.optional(), terms: opt(1000), lines: z.array(lineSchema).min(1, "Add at least one line").max(100),
+  placeOfSupply: stateCode.optional(), terms: opt(3000), shippingAddress: opt(400), contact: opt(80), lines: z.array(lineSchema).min(1, "Add at least one line").max(100),
 });
 
 async function nextNumber(tenantId: string, prefix: string, on: string, session?: ClientSession) {
@@ -76,6 +76,8 @@ for (const [slug, k] of Object.entries(TYPES)) {
     const q = c.query.get("q"), status = c.query.get("status"), party = c.query.get("partyId");
     if (q) and.push({ $or: [{ number: searchRegex(q) }, { partyName: searchRegex(q) }] });
     if (party) and.push({ partyId: party });
+    const range = dateRange(c.query, "date");
+    if (range) and.push(range as Filter<Doc>);
     if (status === "overdue") and.push({ status: { $in: ["issued", "partial"] }, dueDate: { $lt: todayIST(), $ne: "" } });
     else if (status === "expired") and.push({ status: "sent", validUntil: { $lt: todayIST(), $ne: "" } });
     else if (status) and.push({ status });
@@ -137,8 +139,9 @@ for (const [slug, k] of Object.entries(TYPES)) {
     if (!file) {
       const company = await companyOf(c);
       const party = d.partySnapshot ?? (await (await scoped(c, k.party)).must(d.partyId, {}, "Customer"));
-      const logo = company.logo ? await readFile(company.logo.path) : null;
-      file = await buildPdf(d, d.companySnapshot ?? company, party as Doc, logo ? { data: logo, type: company.logo.type } : null);
+      const picture = async (p?: Doc) => { const data = p ? await readFile(p.path) : null; return data ? { data, type: p!.type as string } : null; };
+      const from = d.companySnapshot ?? company;
+      file = await buildPdf(d, from, party as Doc, await picture(from.logo), await picture(from.footer));
       if (final) await saveFile(path, file, "application/pdf");
     }
     return new Response(new Uint8Array(file), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `${c.query.get("download") ? "attachment" : "inline"}; filename="${d.number ?? "draft"}.pdf"`, "Cache-Control": "no-store" } });
@@ -157,10 +160,10 @@ for (const [from, to] of [["quotations", "proformas"], ["quotations", "invoices"
       throw new HttpError(409, `A ${dst.label.toLowerCase()} was already made from this`);
     if (dst.type === "invoice" && src.type === "quotation" && (await s.get({ type: "proforma", sourceId: d._id, status: { $ne: "rejected" } })))
       throw new HttpError(409, "This quotation has a proforma invoice. Convert that instead.");
-    const copy = Object.fromEntries(["partyId", "partyName", "dealId", "placeOfSupply", "terms", "lines", "lineCount", "subtotalPaise", "taxPaise", "cgstPaise", "sgstPaise", "igstPaise", "totalPaise"].map((f) => [f, d[f]]));
+    const copy = Object.fromEntries(["partyId", "partyName", "dealId", "placeOfSupply", "terms", "shippingAddress", "contact", "lines", "lineCount", "subtotalPaise", "taxPaise", "cgstPaise", "sgstPaise", "igstPaise", "totalPaise"].map((f) => [f, d[f]]));
     const today = todayIST();
     const number = dst.type === "invoice" ? null : await nextNumber(c.tenantId, dst.prefix, today);
-    const out = await s.insert({ ...newDoc(dst, copy), number, date: today, dueDate: "", validUntil: "", expectedDate: "", sourceId: d._id, sourceNumber: d.number });
+    const out = await s.insert({ ...newDoc(dst, copy), number, date: today, dueDate: "", validUntil: dst.type === "proforma" ? new Date(Date.parse(`${today}T00:00:00Z`) + 30 * 864e5).toISOString().slice(0, 10) : "", expectedDate: "", sourceId: d._id, sourceNumber: d.number });
     await audit(c, `${src.type}.converted`, dst.type, out._id, { from: d.number });
     return present(out);
   });

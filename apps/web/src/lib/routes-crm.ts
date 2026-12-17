@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Filter } from "mongodb";
-import { route, body, audit, scoped, pageArgs, searchRegex, Ctx, Doc } from "./api";
+import { route, body, audit, scoped, pageArgs, dateRange, searchRegex, Ctx, Doc } from "./api";
 import { HttpError } from "./core";
 import { text, opt, email, phone, gstin, stateCode, date, money, ref, percent, hsn } from "./fields";
 
@@ -36,7 +36,7 @@ const contact = z.strictObject({ name: text(), role: opt(), phone, email, primar
 const resources: Resource[] = [
   {
     name: "customers", label: "Customer", perm: "crm:read", write: "crm:write",
-    schema: z.strictObject({ name: text(), email, phone, gstin, legalName: opt(), gstRegisteredOn: z.union([z.literal(""), date]).default(""), gstStatus: opt(30), city: opt(), stateCode, address: opt(300), tags: z.array(text(30)).max(10).default([]), contacts: z.array(contact).max(20).default([]) }),
+    schema: z.strictObject({ name: text(), email, phone, gstin, legalName: opt(), gstRegisteredOn: z.union([z.literal(""), date]).default(""), gstStatus: opt(30), city: opt(), stateCode, address: opt(400), shippingAddress: opt(400), tags: z.array(text(30)).max(10).default([]), contacts: z.array(contact).max(20).default([]) }),
     search: ["name", "gstin", "email", "city"], sort: ["name", "city"], filters: ["city"],
     usedBy: [["deals", "customerId"], ["followups", "customerId"], ["documents", "partyId"]],
     decorate: async (c, rows) => {
@@ -82,7 +82,7 @@ const resources: Resource[] = [
   },
   {
     name: "vendors", label: "Vendor", perm: "purchase:read", write: "purchase:write",
-    schema: z.strictObject({ name: text(), email, phone, gstin, legalName: opt(), gstRegisteredOn: z.union([z.literal(""), date]).default(""), gstStatus: opt(30), city: opt(), stateCode, address: opt(300) }),
+    schema: z.strictObject({ name: text(), email, phone, gstin, legalName: opt(), gstRegisteredOn: z.union([z.literal(""), date]).default(""), gstStatus: opt(30), city: opt(), stateCode, address: opt(400) }),
     search: ["name", "gstin", "city"], sort: ["name", "city"], filters: ["city"], usedBy: [["documents", "partyId"]],
   },
   {
@@ -135,6 +135,8 @@ for (const r of resources) {
       const v = c.query.get(f);
       if (v) and.push({ [f]: f === "done" ? v === "true" : v } as Filter<Doc>);
     }
+    const range = r.name === "followups" ? dateRange(c.query, "dueDate") : dateRange(c.query, "createdAt", true);
+    if (range) and.push(range as Filter<Doc>);
     const filter = and.length ? { $and: and } : {};
     const rows = await s.find(filter).sort(p.sort).skip(p.skip).limit(p.limit).toArray();
     return { items: await out(c, rows), total: await s.count(filter), page: p.page, limit: p.limit };

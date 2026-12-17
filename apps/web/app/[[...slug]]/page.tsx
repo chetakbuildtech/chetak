@@ -1,2 +1,2 @@
-import App from "@/src/ui/app";
-export default function Page() { return <App />; }
+// Every address is drawn by the app shell in the root layout.
+export default function Page() { return null; }

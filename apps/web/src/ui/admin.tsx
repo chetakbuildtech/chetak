@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, Row, useLoad, useCan, useMe, inr, day, label, Stamp } from "./lib";
 import { gstFill } from "./gst";
-import { PageHead, Field, FormModal, List, Err, Loading, Input, fieldErrors, useAction, remove } from "./components";
+import { toast } from "./feedback";
+import { Onboarding } from "./onboarding";
+import { PageHead, Field, FormModal, List, Err, Loading, Input, fieldErrors, useAction, remove, stateField, stateFromGstin } from "./components";
 
 const ROLES: [string, string][] = ["SUPER_ADMIN", "MANAGER", "SALES", "ACCOUNTS", "VIEWER"].map((r) => [r, label(r)]);
 const pw = (required: boolean): Field => ({ name: "password", label: required ? "Password" : "New password (optional)", type: "password", required, hint: "At least 10 characters with a letter and a number" });
@@ -15,6 +17,7 @@ export function Dashboard() {
   return (
     <>
       <PageHead title="Dashboard" />
+      <Onboarding />
       <div className="stats">
         {stat("/invoices", "Outstanding", inr(d.outstandingPaise), `${d.outstandingCount} invoices, ${d.overdueCount} overdue`)}
         {stat("/pipeline", "Open pipeline", inr(d.pipelinePaise), `${d.openDeals} deals`)}
@@ -23,8 +26,8 @@ export function Dashboard() {
       </div>
       <div className="panel">
         {d.lowStock.length === 0 ? <div className="empty">No items are at or below their reorder level.</div> : (
-          <table><thead><tr><th>Low stock item</th><th>On hand</th><th>Reorder level</th></tr></thead>
-            <tbody>{d.lowStock.map((i: Row) => <tr key={i.name}><td className="item-name">{i.name}</td><td className="qty">{i.onHand} {i.unit}</td><td className="qty">{i.reorderLevel} {i.unit}</td></tr>)}</tbody></table>
+          <table className="cards"><thead><tr><th>Low stock item</th><th>On hand</th><th>Reorder level</th></tr></thead>
+            <tbody>{d.lowStock.map((i: Row) => <tr key={i.name}><td data-label="Item" className="item-name">{i.name}</td><td data-label="On hand" className="qty">{i.onHand} {i.unit}</td><td data-label="Reorder level" className="qty">{i.reorderLevel} {i.unit}</td></tr>)}</tbody></table>
         )}
       </div>
     </>
@@ -98,7 +101,7 @@ export function Roles() {
     <>
       <PageHead eyebrow={saved || "Choose what each role can do. Super admin always has full access."} title="Roles & permissions" />
       <Err m={act.error} />
-      <div className="panel"><table>
+      <div className="panel"><table className="matrix">
         <thead><tr><th>Permission</th>{data.roles.map((r) => <th key={r.role}>{label(r.role)}</th>)}</tr></thead>
         <tbody>
           {data.grantable.map((p) => <tr key={p}><td>{text(p)}</td>{data.roles.map((r) => <td key={r.role}><input type="checkbox" aria-label={`${label(r.role)} ${text(p)}`} checked={draft[r.role]?.includes(p) ?? false} disabled={!r.editable || !can("users:write")} onChange={(e) => toggle(r.role, p, e.target.checked)} /></td>)}</tr>)}
@@ -113,8 +116,14 @@ export function Roles() {
 }
 
 const companyFields: Field[] = [
-  { name: "name", label: "Company name", required: true }, { name: "address", label: "Address", type: "textarea" }, { name: "gstin", label: "GSTIN" }, { name: "stateCode", label: "GST state code", required: true },
-  { name: "phone", label: "Phone", type: "tel" }, { name: "email", label: "Email", type: "email" }, { name: "terms", label: "Default terms", type: "textarea" }, { name: "taxRates", label: "GST rates (comma separated)", required: true },
+  { name: "name", label: "Company name", required: true }, { name: "tagline", label: "Tagline under the logo" },
+  { name: "address", label: "Address (one line per row)", type: "textarea" }, { name: "city", label: "City" }, stateField,
+  { name: "gstin", label: "GSTIN" }, { name: "msme", label: "MSME / Udyam number" },
+  { name: "phone", label: "Phone", type: "tel" }, { name: "email", label: "Email", type: "email" }, { name: "contactName", label: "Contact shown on documents" },
+  { name: "bankName", label: "Bank name" }, { name: "bankAccountName", label: "Account name" }, { name: "bankAccountNumber", label: "Account number" }, { name: "bankIfsc", label: "IFSC code" },
+  { name: "terms", label: "Default terms (one per line, like Payments: 100% advance)", type: "textarea" },
+  { name: "closing", label: "Closing note", type: "textarea" }, { name: "signatory", label: "Signed as" },
+  { name: "taxRates", label: "GST rates (comma separated)", required: true },
 ];
 
 export function Company() {
@@ -123,7 +132,7 @@ export function Company() {
   const [v, setV] = useState<Row | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState("");
-  const [logoVersion, setLogoVersion] = useState(0);
+  const [pictures, setPictures] = useState(0);
   const act = useAction();
   useEffect(() => { if (data) setV({ ...data, taxRates: data.taxRates.join(", ") }); }, [data]);
   if (!v) return error ? <Err m={error} /> : <Loading />;
@@ -135,22 +144,25 @@ export function Company() {
   const save = () => act.run(async () => {
     setErrors({}); setSaved("");
     const body = Object.fromEntries(companyFields.map((f) => [f.name, f.name === "taxRates" ? String(v.taxRates).split(",").map((x) => Number(x.trim())) : v[f.name] ?? ""]));
-    try { await api("company", "PATCH", body); setSaved("Saved"); } catch (e) { setErrors(fieldErrors(e)); throw e; }
+    try { await api("company", "PATCH", body); setSaved("Saved"); reload(); dispatchEvent(new Event("chetak:company")); } catch (e) { setErrors(fieldErrors(e)); throw e; }
   });
-  const upload = (file?: File) => file && act.run(async () => {
+  const upload = (kind: "logo" | "footer", file?: File) => file && act.run(async () => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     let bin = ""; for (const b of bytes) bin += String.fromCharCode(b);
-    await api("company/logo", "POST", { data: btoa(bin) });
-    reload(); setLogoVersion((x) => x + 1);
+    await api(`company/${kind}`, "POST", { data: btoa(bin) });
+    reload(); setPictures((x) => x + 1);
   });
   return (
     <>
       <PageHead eyebrow={saved} title="Company profile" />
       <Err m={act.error} />
       <div className="profile-card" style={{ maxWidth: 640 }}>
-        {(data?.hasLogo || logoVersion > 0) && <img src={`/api/v1/company/logo?v=${logoVersion}`} alt="Company logo" style={{ maxHeight: 60, marginBottom: 14 }} />}
-        {can("company:write") && <div className="field"><label htmlFor="logo">Logo (PNG or JPEG, under 130 KB)</label><input id="logo" type="file" accept="image/png,image/jpeg" onChange={(e) => upload(e.target.files?.[0])} /></div>}
-        {companyFields.map((f) => <div key={f.name}><Input f={f} value={v[f.name]} error={errors[f.name]} onChange={(x) => { setSaved(""); setV({ ...v, [f.name]: x }); }} />{f.name === "gstin" && can("company:write") && <div style={{ margin: "-6px 0 14px" }}><button type="button" className="btn-secondary" disabled={act.busy || !v.gstin} onClick={fetchGst}>Fetch GST details</button></div>}</div>)}
+        {([["logo", "Logo", data?.hasLogo], ["footer", "Footer strip (brand logos)", data?.hasFooter]] as const).map(([kind, name, has]) => <div key={kind} className="field">
+          <label htmlFor={kind}>{name}: PNG or JPEG, under 130 KB</label>
+          {has && <img src={`/api/v1/company/${kind}?v=${pictures}`} alt={name} style={{ maxHeight: 60, maxWidth: "100%", marginBottom: 8, display: "block" }} />}
+          {can("company:write") && <input id={kind} type="file" accept="image/png,image/jpeg" onChange={(e) => upload(kind, e.target.files?.[0])} />}
+        </div>)}
+        {companyFields.map((f) => <div key={f.name}><Input f={f} value={v[f.name]} error={errors[f.name]} onChange={(x) => { setSaved(""); setV({ ...v, [f.name]: x, ...(f.name === "gstin" ? stateFromGstin(x, companyFields) : {}) }); }} />{f.name === "gstin" && can("company:write") && <div style={{ margin: "-6px 0 14px" }}><button type="button" className="btn-secondary" disabled={act.busy || !v.gstin} onClick={fetchGst}>Fetch GST details</button></div>}</div>)}
         {can("company:write") && <button className="btn-accent-sm" disabled={act.busy} onClick={save}>Save</button>}
       </div>
     </>
@@ -178,12 +190,12 @@ export function Platform() {
       <PageHead eyebrow="Developer" title="Companies"><button className="btn-accent-sm" onClick={() => setOpen(true)}>+ Add company</button></PageHead>
       <Err m={error || act.error} />
       <div className="panel">{!data ? <Loading /> : !data.items.length ? <div className="empty">No companies yet.</div> : (
-        <table><thead><tr><th>Company</th><th>GSTIN</th><th>Users</th><th>Status</th><th /></tr></thead>
-          <tbody>{data.items.map((t) => <tr key={t.id}><td className="item-name">{t.name}</td><td>{t.gstin || "—"}</td><td>{t.users}</td><td><Stamp s={t.status} /></td>
-            <td><div className="row-actions"><button className="icon-btn" onClick={() => act.run(() => api(`platform/tenants/${t.id}`, "PATCH", { status: t.status === "active" ? "suspended" : "active" }), t.status === "active" ? `Suspend ${t.name}? All its users lose access.` : undefined)}>{t.status === "active" ? "Suspend" : "Reactivate"}</button></div></td></tr>)}</tbody></table>
+        <table className="cards"><thead><tr><th>Company</th><th>GSTIN</th><th>Users</th><th>Status</th><th /></tr></thead>
+          <tbody>{data.items.map((t) => <tr key={t.id}><td data-label="Company" className="item-name">{t.name}</td><td data-label="GSTIN">{t.gstin || "—"}</td><td data-label="Users">{t.users}</td><td data-label="Status"><Stamp s={t.status} /></td>
+            <td className="actions"><div className="row-actions"><button className="icon-btn" onClick={() => act.run(() => api(`platform/tenants/${t.id}`, "PATCH", { status: t.status === "active" ? "suspended" : "active" }), t.status === "active" ? `Suspend ${t.name}? All its users lose access.` : undefined)}>{t.status === "active" ? "Suspend" : "Reactivate"}</button></div></td></tr>)}</tbody></table>
       )}</div>
       {open && <FormModal title="Add company" initial={{}} onClose={() => setOpen(false)} fields={[
-        { name: "name", label: "Company name", required: true }, { name: "stateCode", label: "GST state code", required: true }, { name: "gstin", label: "GSTIN", fill: gstFill() }, { name: "address", label: "Address", type: "textarea" },
+        { name: "name", label: "Company name", required: true }, stateField, { name: "gstin", label: "GSTIN", fill: gstFill() }, { name: "address", label: "Address", type: "textarea" },
         { name: "adminName", label: "Super admin name", required: true }, { name: "adminEmail", label: "Super admin email", type: "email", required: true }, { ...pw(true), name: "adminPassword" },
       ]} onSubmit={async (v) => { await api("platform/tenants", "POST", v); reload(); }} />}
     </>
@@ -206,10 +218,15 @@ export function Security() {
         {me.user.totpEnabled ? <Stamp s="active" /> : <>
           <div className="followup-note" style={{ marginBottom: 10 }}>{me.mfaPending ? "Your role requires this before you can continue." : "Add a second step with an authenticator app."}</div>
           {!setup ? <button className="btn-accent-sm" onClick={() => act.run(async () => setSetup(await api("auth/2fa/setup", "POST", {})))}>Set up</button> : (
-            <form onSubmit={(e) => { e.preventDefault(); act.run(async () => { await api("auth/2fa/verify", "POST", { code }); location.href = "/"; }); }}>
-              <img src={setup.qr} alt="QR code for your authenticator app" />
-              <div className="item-sku" style={{ wordBreak: "break-all", marginBottom: 12 }}>Or type this key: <span data-testid="secret">{setup.secret}</span></div>
-              <Input f={{ name: "code", label: "6 digit code" }} value={code} onChange={setCode} />
+            <form onSubmit={(e) => { e.preventDefault(); act.run(async () => { await api("auth/2fa/verify", "POST", { code }); setSetup(null); dispatchEvent(new Event("chetak:me")); }); }}>
+              <ol className="steps-list"><li>Install Google Authenticator or Microsoft Authenticator.</li><li>On this phone tap “Open authenticator app”. On a computer, scan the code with your phone.</li><li>Type the 6 digit code the app shows.</li></ol>
+              <img className="qr" src={setup.qr} alt="QR code for your authenticator app" />
+              <div className="stack-actions">
+                <a className="btn-secondary" href={setup.uri}>Open authenticator app</a>
+                <button type="button" className="btn-secondary" onClick={() => navigator.clipboard.writeText(setup.secret).then(() => toast("Key copied"), () => toast("Press and hold the key to copy it", true))}>Copy key</button>
+              </div>
+              <div className="item-sku" style={{ wordBreak: "break-all", marginBottom: 12 }}>Key: <span data-testid="secret">{setup.secret}</span></div>
+              <Input f={{ name: "code", label: "6 digit code", inputMode: "numeric", autoComplete: "one-time-code", maxLength: 6 }} value={code} onChange={setCode} />
               <button className="btn-accent-sm">Turn on</button>
             </form>
           )}

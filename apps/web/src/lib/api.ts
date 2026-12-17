@@ -89,6 +89,14 @@ export function pageArgs(q: URLSearchParams, sortable: string[]) {
   const sort: Record<string, 1 | -1> = sortable.includes(field) || field === "createdAt" ? { [field]: s.startsWith("-") ? -1 : 1 } : { createdAt: -1 };
   return { page, limit, skip: (page - 1) * limit, sort: { ...sort, _id: 1 as const } };
 }
+/** `from`/`to` query dates as a Mongo condition: text dates as they are, timestamps as India-time days. */
+export function dateRange(q: URLSearchParams, field: string, timestamp = false) {
+  const day = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(q.get(k) ?? "") && !Number.isNaN(Date.parse(q.get(k)!)) ? q.get(k)! : null);
+  const from = day("from"), to = day("to");
+  if (!from && !to) return null;
+  const at = (d: string, end: boolean) => (timestamp ? new Date(`${d}T${end ? "23:59:59.999" : "00:00:00"}+05:30`) : d);
+  return { [field]: { ...(from ? { $gte: at(from, false) } : {}), ...(to ? { $lte: at(to, true) } : {}) } };
+}
 export const searchRegex = (s: string) => new RegExp(s.slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
 
 function match(method: string, path: string[]) {

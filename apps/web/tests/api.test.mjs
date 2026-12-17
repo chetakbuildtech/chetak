@@ -461,6 +461,35 @@ describe("GST lookup", () => {
   });
 });
 
+describe("letterhead, shipping address and date filters", () => {
+  test("bank details and IFSC are validated and kept", async () => {
+    const c = await A.get("company");
+    const body = { name: c.name, stateCode: c.stateCode, taxRates: c.taxRates, tagline: "Partner", msme: "UDYAM-RJ-1", bankName: "ICICI", bankAccountNumber: "683505603759", bankIfsc: "icic0006835", terms: "Payments: advance\nDelivery: 5 days" };
+    await A.patch("company", body);
+    assert.equal((await A.get("company")).bankIfsc, "ICIC0006835");
+    await A.patch("company", { ...body, bankIfsc: "wrong" }, 422);
+  });
+  test("documents keep a shipping address and produce a PDF", async () => {
+    const cust = await A.post("customers", { name: "Ship Co", stateCode: "08", address: "Alwar", shippingAddress: "High Court\nJodhpur" });
+    const q = await A.post("quotations", { partyId: cust._id, date: "2026-05-10", shippingAddress: "Site 2", contact: "Agent", lines: [{ description: "Primer", unit: "Pack", qty: 1, rate: 100, tax: 18 }] });
+    assert.equal(q.shippingAddress, "Site 2");
+    await A.get(`quotations/${q._id}/pdf`);
+  });
+  test("a small JPEG letterhead still prints", async () => {
+    // small files come out of a shared memory pool, which pdf-lib used to misread
+    await A.post("company/footer", { data: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAIADwDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDmKKKK9I4wooooAKKKKACiiigD/9k=" });
+    const id = (await A.get("quotations?limit=1")).items[0]._id;
+    for (let i = 0; i < 5; i++) assert.equal((await call(`quotations/${id}/pdf`, { token: A.token })).status, 200);
+  });
+  test("from and to narrow a list by date", async () => {
+    const may = await A.get("quotations?from=2026-05-10&to=2026-05-10");
+    assert.equal(may.total, 1);
+    assert.equal((await A.get("quotations?from=1990-01-01&to=1990-12-31")).total, 0);
+    assert.equal((await A.get("customers?to=1990-12-31")).total, 0);
+    assert.ok((await A.get("customers?from=2020-01-01")).total > 0);
+  });
+});
+
 describe("company, dashboard, audit, suspension", () => {
   test("logo upload accepts images only", async () => {
     await A.post("company/logo", { data: Buffer.from("<svg onload=alert(1)>").toString("base64") }, 422);

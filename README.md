@@ -40,3 +40,6 @@ Needs a local MongoDB replica set. 33 scenario tests; they refuse to run against
 1. In Vercel, set `FIRST_ADMIN_USERNAME` and `FIRST_ADMIN_PASSWORD` (10+ characters, a letter and a number), then redeploy.
 2. Sign in with them and set up two-factor. The account is created at that moment, only if the database has no users.
 3. Delete both settings in Vercel.
+
+## Letterhead for quotations and invoices
+Company profile holds what is printed: logo, footer strip of brand logos, tagline, address, GSTIN, MSME number, contact, bank details, default terms (one per line) and closing note. Each customer has a billing and a shipping address.

@@ -2,8 +2,9 @@
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { toast } from "./feedback";
 import { api, Row, useLoad, useCan, useMe, inr, day, label, today, Stamp } from "./lib";
-import { PageHead, Field, FormModal, List, Err, Loading, Input, fieldErrors, useAction, remove } from "./components";
+import { PageHead, Field, FormModal, List, Err, Loading, Input, fieldErrors, useAction, remove, STATE_OPTIONS } from "./components";
 
 export const KINDS: Record<string, { title: string; one: string; write: string; party: string; partyLabel: string; extra: [string, string] | null; statuses: string[] }> = {
   quotations: { title: "Quotations", one: "quotation", write: "sales:write", party: "customers", partyLabel: "Customer", extra: ["validUntil", "Valid until"], statuses: ["draft", "sent", "accepted", "rejected", "expired"] },
@@ -19,7 +20,7 @@ export function DocList({ slug }: { slug: string }) {
   return (
     <>
       <PageHead title={k.title}>{can(k.write) && <Link className="btn-accent-sm" href={`/${slug}/new`}>+ New {k.one}</Link>}</PageHead>
-      <List path={slug} search={`Search by number or ${k.partyLabel.toLowerCase()}`} filters={[{ name: "status", label: "Status", options: k.statuses.map((s) => [s, label(s)]) }]}
+      <List path={slug} dates="Date" search={`Search by number or ${k.partyLabel.toLowerCase()}`} filters={[{ name: "status", label: "Status", options: k.statuses.map((s) => [s, label(s)]) }]}
         emptyText={`No ${k.title.toLowerCase()} yet.`} onRow={(r) => router.push(`/${slug}/${r._id}`)}
         columns={[
           { head: "Number", sort: "number", cell: (r) => <span className="item-sku">{r.number ?? "Draft"}</span> },
@@ -35,6 +36,7 @@ export function DocList({ slug }: { slug: string }) {
   );
 }
 
+const in30Days = (date: string) => new Date(Date.parse(date) + 30 * 864e5).toISOString().slice(0, 10);
 const blankLine = () => ({ description: "", hsn: "", itemId: "", unit: "", qty: "1", rate: "", discount: "0", tax: "18" });
 
 /** Preview only. The server recalculates and is the figure that is saved. */
@@ -51,12 +53,13 @@ function Builder({ slug, doc, onClose }: { slug: string; doc?: Row; onClose?: ()
   const query = useSearchParams();
   const items = useLoad<{ items: Row[] }>("items?limit=100&sort=name");
   const company = useLoad<Row>("company");
-  const [head, setHead] = useState<Row>(() => ({ partyId: doc?.partyId ?? query.get("party") ?? "", dealId: doc?.dealId ?? query.get("deal") ?? "", date: doc?.date ?? today(), validUntil: doc?.validUntil ?? "", dueDate: doc?.dueDate ?? "", expectedDate: doc?.expectedDate ?? "", placeOfSupply: doc?.placeOfSupply ?? "", terms: doc?.terms ?? "" }));
+  const [head, setHead] = useState<Row>(() => ({ partyId: doc?.partyId ?? query.get("party") ?? "", dealId: doc?.dealId ?? query.get("deal") ?? "", date: doc?.date ?? today(), validUntil: doc?.validUntil ?? "", dueDate: doc?.dueDate ?? "", expectedDate: doc?.expectedDate ?? "", placeOfSupply: doc?.placeOfSupply ?? "", terms: doc?.terms ?? "", shippingAddress: doc?.shippingAddress ?? "", contact: doc?.contact ?? "" }));
   const [lines, setLines] = useState<Row[]>(() => doc ? doc.lines.map((l: Row) => ({ description: l.description, hsn: l.hsn ?? "", itemId: l.itemId ?? "", unit: l.unit, qty: String(l.qtyMilli / 1000), rate: String(l.ratePaise / 100), discount: String(l.discountBp / 100), tax: String(l.taxBp / 100) })) : [blankLine()]);
   const [error, setError] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (!doc && company.data) setHead((h) => ({ ...h, terms: h.terms || company.data!.terms || "" })); }, [company.data, doc]);
+  const validDays = slug === "quotations" || slug === "proformas";
+  useEffect(() => { if (!doc && company.data) setHead((h) => ({ ...h, terms: h.terms || company.data!.terms || "", contact: h.contact || company.data!.contactName || "", validUntil: h.validUntil || (validDays ? in30Days(h.date) : ""), dueDate: h.dueDate || (slug === "invoices" ? in30Days(h.date) : "") })); }, [company.data, doc, validDays, slug]);
   const set = (name: string) => (v: string) => setHead((h) => ({ ...h, [name]: v }));
   const line = (i: number, patch: Row) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const sums = lines.map(preview);
@@ -93,7 +96,9 @@ function Builder({ slug, doc, onClose }: { slug: string; doc?: Row; onClose?: ()
               {slug !== "purchase-orders" && head.partyId && f("dealId", "Deal (optional)", { from: `deals?customerId=${head.partyId}` })}
               {f("date", "Date", { type: "date", required: true })}
               {k.extra && f(k.extra[0], k.extra[1], { type: "date" })}
-              {slug !== "purchase-orders" && f("placeOfSupply", "Place of supply (state code)", { hint: "Blank uses the customer's state" })}
+              {slug !== "purchase-orders" && f("placeOfSupply", "Place of supply", { options: STATE_OPTIONS, hint: "Leave unselected to use the customer's state" })}
+              {f("contact", "Contact shown on the document")}
+              {slug !== "purchase-orders" && f("shippingAddress", "Shipping address", { type: "textarea", hint: "Blank uses the customer's shipping address" })}
             </div>
           </div>
           <div className="line-items-panel">
@@ -102,27 +107,27 @@ function Builder({ slug, doc, onClose }: { slug: string; doc?: Row; onClose?: ()
               <tbody>
                 {lines.map((l, i) => (
                   <tr key={i}>
-                    <td>
+                    <td className="li-item">
                       <select aria-label="Stock item" value={l.itemId} onChange={(e) => { const it = items.data?.items.find((x) => x._id === e.target.value); line(i, it ? { itemId: it._id, description: it.name, hsn: it.hsn ?? "", unit: it.unit, rate: String(it.rate), tax: String(it.taxRate) } : { itemId: "" }); }}>
                         <option value="">Custom line</option>{items.data?.items.map((x) => <option key={x._id} value={x._id}>{x.name}</option>)}
                       </select>
                       <input aria-label="Description" placeholder="Description" value={l.description} onChange={(e) => line(i, { description: e.target.value })} style={{ marginTop: 6 }} />
                     </td>
-                    <td><input aria-label="HSN code" className="mono" value={l.hsn} onChange={(e) => line(i, { hsn: e.target.value })} /></td>
-                    <td><input aria-label="Quantity" className="mono" inputMode="decimal" value={l.qty} onChange={(e) => line(i, { qty: e.target.value })} /></td>
-                    <td><input aria-label="Unit" value={l.unit} onChange={(e) => line(i, { unit: e.target.value })} /></td>
-                    <td><input aria-label="Rate" className="mono" inputMode="decimal" value={l.rate} onChange={(e) => line(i, { rate: e.target.value })} /></td>
-                    <td><input aria-label="Discount percent" className="mono" inputMode="decimal" value={l.discount} onChange={(e) => line(i, { discount: e.target.value })} /></td>
-                    <td><input aria-label="Tax percent" className="mono" inputMode="decimal" value={l.tax} onChange={(e) => line(i, { tax: e.target.value })} /></td>
-                    <td><span className="li-amount">{inr(sums[i].amount)}</span></td>
-                    <td><button className="li-remove" aria-label="Remove line" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</button></td>
+                    <td data-label="HSN"><input aria-label="HSN code" className="mono" value={l.hsn} onChange={(e) => line(i, { hsn: e.target.value })} /></td>
+                    <td data-label="Qty"><input aria-label="Quantity" className="mono" inputMode="decimal" value={l.qty} onChange={(e) => line(i, { qty: e.target.value })} /></td>
+                    <td data-label="Unit"><input aria-label="Unit" value={l.unit} onChange={(e) => line(i, { unit: e.target.value })} /></td>
+                    <td data-label="Rate (₹)"><input aria-label="Rate" className="mono" inputMode="decimal" value={l.rate} onChange={(e) => line(i, { rate: e.target.value })} /></td>
+                    <td data-label="Disc %"><input aria-label="Discount percent" className="mono" inputMode="decimal" value={l.discount} onChange={(e) => line(i, { discount: e.target.value })} /></td>
+                    <td data-label="Tax %"><input aria-label="Tax percent" className="mono" inputMode="decimal" value={l.tax} onChange={(e) => line(i, { tax: e.target.value })} /></td>
+                    <td data-label="Amount"><span className="li-amount">{inr(sums[i].amount)}</span></td>
+                    <td className="li-del"><button className="li-remove" aria-label="Remove line" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <div className="add-line-row"><button className="add-line-btn" onClick={() => setLines([...lines, blankLine()])}>+ Add line item</button></div>
           </div>
-          <div className="builder-header-panel" style={{ marginTop: 16 }}>{f("terms", "Terms", { type: "textarea" })}</div>
+          <div className="builder-header-panel" style={{ marginTop: 16 }}>{f("terms", "Terms and conditions (one per line)", { type: "textarea" })}</div>
         </div>
         <div className="totals-card">
           <div className="totals-row"><span className="totals-label">Subtotal</span><span className="totals-value">{inr(subtotal)}</span></div>
@@ -136,6 +141,32 @@ function Builder({ slug, doc, onClose }: { slug: string; doc?: Row; onClose?: ()
       </div>
     </>
   );
+}
+
+/** Hands the PDF to the phone's share sheet (WhatsApp, mail…). Hidden where the browser cannot share files. */
+function ShareButton({ url, name }: { url: string; name: string }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [can, setCan] = useState(false);
+  useEffect(() => { setCan(!!navigator.canShare?.({ files: [new File([""], "a.pdf", { type: "application/pdf" })] })); }, []);
+  if (!can) return null;
+  // iOS only allows sharing straight from a tap, so the first tap fetches and the next one shares if needed
+  const share = async () => {
+    try {
+      let f = file;
+      if (!f) {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("Could not load the PDF");
+        f = new File([await res.blob()], name, { type: "application/pdf" });
+        setFile(f);
+      }
+      await navigator.share({ files: [f], title: name });
+    } catch (e) {
+      const err = e as Error;
+      if (err.name === "NotAllowedError") toast("PDF ready. Tap Share again.");
+      else if (err.name !== "AbortError") toast(err.message, true);
+    }
+  };
+  return <button type="button" className="btn-secondary" onClick={share}>Share</button>;
 }
 
 export function DocPage({ slug, id }: { slug: string; id: string }) {
@@ -168,6 +199,7 @@ function DocDetail({ slug, id }: { slug: string; id: string }) {
       <PageHead eyebrow={`${d.partyName} · ${day(d.date)}${d.sourceNumber ? ` · from ${d.sourceNumber}` : ""}`} title={d.number ?? "Draft invoice"}>
         <a className="btn-secondary" href={`/api/v1/${slug}/${id}/pdf`} target="_blank" rel="noreferrer">View / print PDF</a>
         <a className="btn-secondary" href={`/api/v1/${slug}/${id}/pdf?download=1`}>Download</a>
+        <ShareButton url={`/api/v1/${slug}/${id}/pdf`} name={`${d.number ?? "draft"}.pdf`.replace(/\//g, "-")} />
         {write && d.status === "draft" && <>{btn("Edit", () => setEditing(true))}{btn("Delete", () => act.run(async () => { await remove(`${slug}/${id}`); router.push(`/${slug}`); }, `Delete this draft ${k.one}?`))}</>}
         {write && slug !== "invoices" && d.status === "draft" && btn("Mark as sent", () => act.run(post("status", { status: "sent" })), true)}
         {write && slug === "invoices" && d.status === "draft" && btn("Issue invoice", () => act.run(post("issue"), "Issue this invoice? It gets a number and can no longer be edited."), true)}
@@ -184,12 +216,12 @@ function DocDetail({ slug, id }: { slug: string; id: string }) {
       <div className="builder-layout">
         <div style={{ minWidth: 0 }}>
           <div className="line-items-panel">
-            <table>
+            <table className="cards">
               <thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Disc%</th><th>Tax%</th><th>Amount</th>{slug === "purchase-orders" && <th>Received</th>}{slug === "invoices" && <th>Dispatched</th>}</tr></thead>
-              <tbody>{d.lines.map((l: Row, i: number) => <tr key={i}><td><div className="item-name">{l.description}</div><div className="item-sku">{l.hsn ? `HSN ${l.hsn}` : "No HSN code"}</div></td><td className="qty">{l.qtyMilli / 1000} {l.unit}</td><td className="qty">{inr(l.ratePaise)}</td><td className="qty">{l.discountBp / 100}</td><td className="qty">{l.taxBp / 100}</td><td className="qty">{inr(l.amountPaise)}</td>{slug === "purchase-orders" && <td className="qty">{(l.receivedMilli ?? 0) / 1000}</td>}{slug === "invoices" && <td className="qty">{l.itemId ? (l.dispatchedMilli ?? 0) / 1000 : "—"}</td>}</tr>)}</tbody>
+              <tbody>{d.lines.map((l: Row, i: number) => <tr key={i}><td data-label="Item"><div className="item-name">{l.description}</div><div className="item-sku">{l.hsn ? `HSN ${l.hsn}` : "No HSN code"}</div></td><td data-label="Qty" className="qty">{l.qtyMilli / 1000} {l.unit}</td><td data-label="Rate" className="qty">{inr(l.ratePaise)}</td><td data-label="Disc %" className="qty">{l.discountBp / 100}</td><td data-label="Tax %" className="qty">{l.taxBp / 100}</td><td data-label="Amount" className="qty">{inr(l.amountPaise)}</td>{slug === "purchase-orders" && <td data-label="Received" className="qty">{(l.receivedMilli ?? 0) / 1000}</td>}{slug === "invoices" && <td data-label="Dispatched" className="qty">{l.itemId ? (l.dispatchedMilli ?? 0) / 1000 : "—"}</td>}</tr>)}</tbody>
             </table>
           </div>
-          {d.terms && <div className="profile-card" style={{ marginTop: 14 }}><div className="section-title">Terms</div><div className="followup-note">{d.terms}</div></div>}
+          {d.terms && <div className="profile-card" style={{ marginTop: 14 }}><div className="section-title">Terms</div><div className="followup-note" style={{ whiteSpace: "pre-line" }}>{d.terms}</div></div>}
           {d.cancelReason && <div className="error" style={{ marginTop: 14 }}>Cancelled: {d.cancelReason}</div>}
         </div>
         <div>

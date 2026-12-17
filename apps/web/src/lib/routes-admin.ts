@@ -14,8 +14,13 @@ const emailReq = z.string().trim().toLowerCase().pipe(z.email("Not a valid email
 const safe = (u: Doc) => ({ id: u._id, email: u.email, username: u.username, name: u.name, role: u.role, active: u.active, totpEnabled: !!u.totpEnabled, createdAt: u.createdAt });
 
 const company = {
-  name: text(), address: opt(300), gstin, stateCode, phone, email,
-  terms: opt(1000),
+  name: text(), address: opt(400), gstin, stateCode, phone, email,
+  terms: opt(3000),
+  // printed on documents
+  tagline: opt(80), city: opt(60), msme: opt(40), contactName: opt(80), signatory: opt(80), closing: opt(500),
+  bankName: opt(80), bankAccountName: opt(100),
+  bankAccountNumber: z.string().trim().regex(/^$|^[0-9]{6,20}$/, "6 to 20 digits").default(""),
+  bankIfsc: z.string().trim().toUpperCase().regex(/^$|^[A-Z]{4}0[A-Z0-9]{6}$/, "Not a valid IFSC code").default(""),
 };
 
 // ---- developer (platform) ----
@@ -49,7 +54,7 @@ route("PATCH", "platform/tenants/:id", "platform:manage", async (c) => {
 // ---- company profile ----
 route("GET", "company", "dashboard:read", async (c) => {
   const t = await (await db()).collection<Doc>("tenants").findOne({ _id: c.tenantId });
-  return { ...t, id: t!._id, taxRates: t!.taxRates ?? [0, 5, 18, 40], hasLogo: !!t!.logo };
+  return { ...t, id: t!._id, taxRates: t!.taxRates ?? [0, 5, 18, 40], hasLogo: !!t!.logo, hasFooter: !!t!.footer };
 });
 route("PATCH", "company", "company:write", async (c) => {
   const b = await body(c, z.strictObject({ ...company, taxRates: z.array(percent).min(1).max(12) }));
@@ -57,24 +62,27 @@ route("PATCH", "company", "company:write", async (c) => {
   await audit(c, "company.updated", "tenant", c.tenantId);
   return { ok: true };
 });
-route("POST", "company/logo", "company:write", async (c) => {
-  const b = await body(c, z.strictObject({ data: z.string().max(180_000, "Logo must be under 130 KB") }));
-  const buf = Buffer.from(b.data, "base64");
-  const png = buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-  const jpg = buf[0] === 0xff && buf[1] === 0xd8;
-  if (!png && !jpg) throw new HttpError(422, "Logo must be a PNG or JPEG image");
-  const path = `tenants/${c.tenantId}/logo`;
-  await saveFile(path, buf, png ? "image/png" : "image/jpeg");
-  await (await db()).collection<Doc>("tenants").updateOne({ _id: c.tenantId }, { $set: { logo: { path, type: png ? "image/png" : "image/jpeg" } } });
-  await audit(c, "company.logo", "tenant", c.tenantId);
-  return { ok: true };
-});
-route("GET", "company/logo", "dashboard:read", async (c) => {
-  const t = await (await db()).collection<Doc>("tenants").findOne({ _id: c.tenantId });
-  const file = t?.logo && (await readFile(t.logo.path));
-  if (!file) throw new HttpError(404, "No logo");
-  return new Response(new Uint8Array(file), { headers: { "Content-Type": t!.logo.type, "Cache-Control": "private, max-age=60" } });
-});
+// the letterhead logo, and the strip printed at the foot of every document
+for (const kind of ["logo", "footer"] as const) {
+  route("POST", `company/${kind}`, "company:write", async (c) => {
+    const b = await body(c, z.strictObject({ data: z.string().max(180_000, "Image must be under 130 KB") }));
+    const buf = Buffer.from(b.data, "base64");
+    const png = buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    const jpg = buf[0] === 0xff && buf[1] === 0xd8;
+    if (!png && !jpg) throw new HttpError(422, "Image must be a PNG or JPEG");
+    const path = `tenants/${c.tenantId}/${kind}`;
+    await saveFile(path, buf, png ? "image/png" : "image/jpeg");
+    await (await db()).collection<Doc>("tenants").updateOne({ _id: c.tenantId }, { $set: { [kind]: { path, type: png ? "image/png" : "image/jpeg" } } });
+    await audit(c, `company.${kind}`, "tenant", c.tenantId);
+    return { ok: true };
+  });
+  route("GET", `company/${kind}`, "dashboard:read", async (c) => {
+    const t = await (await db()).collection<Doc>("tenants").findOne({ _id: c.tenantId });
+    const file = t?.[kind] && (await readFile(t[kind].path));
+    if (!file) throw new HttpError(404, "No image");
+    return new Response(new Uint8Array(file), { headers: { "Content-Type": t![kind].type, "Cache-Control": "private, max-age=60" } });
+  });
+}
 
 // ---- users and roles ----
 route("GET", "roles", "users:read", async (c) => {

@@ -6,17 +6,20 @@ export class ApiError extends Error {
   constructor(message: string, public status: number, public details?: any) { super(message); }
 }
 
+/** fetch that explains a dead connection in plain words. */
+const send = (url: string, init: RequestInit) => fetch(url, init).catch(() => { throw new ApiError("No internet connection. Check your network and try again.", 0); });
+
 const csrf = () => document.cookie.match(/(?:^|; )csrf=([^;]+)/)?.[1] ?? "";
 let refreshing: Promise<boolean> | null = null;
 
 export async function api<T = any>(path: string, method = "GET", data?: unknown, retry = true): Promise<T> {
-  const res = await fetch(`/api/v1/${path}`, {
+  const res = await send(`/api/v1/${path}`, {
     method,
     headers: { ...(data !== undefined ? { "content-type": "application/json" } : {}), ...(method !== "GET" ? { "x-csrf-token": csrf() } : {}) },
     body: data !== undefined ? JSON.stringify(data) : undefined,
   });
   if (res.status === 401 && retry && !path.startsWith("auth/login") && !path.startsWith("auth/refresh")) {
-    refreshing ??= fetch("/api/v1/auth/refresh", { method: "POST" }).then((r) => r.ok).finally(() => (refreshing = null));
+    refreshing ??= send("/api/v1/auth/refresh", { method: "POST" }).then((r) => r.ok).finally(() => (refreshing = null));
     if (await refreshing) return api<T>(path, method, data, false);
     if (location.pathname !== "/login") location.href = "/login";
   }

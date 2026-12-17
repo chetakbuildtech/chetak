@@ -3,14 +3,16 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, Row, useLoad, useCan, inr, day, label, initials, Stamp, today } from "./lib";
 import { gstFill } from "./gst";
-import { PageHead, Field, FormModal, List, Column, FilterDef, Err, Loading, useAction, remove } from "./components";
+import { PageHead, Field, FormModal, List, Column, FilterDef, Err, Loading, useAction, remove, stateField, STATE_OPTIONS } from "./components";
 
 const STAGES = ["new", "contacted", "quoted", "negotiation", "won", "lost"];
 const opts = (a: string[]): [string, string][] => a.map((x) => [x, label(x)]);
 const partyFields: Field[] = [
   { name: "name", label: "Name", required: true }, { name: "email", label: "Email", type: "email" }, { name: "phone", label: "Phone", type: "tel" },
-  { name: "gstin", label: "GSTIN", fill: gstFill() }, { name: "legalName", label: "Legal name" }, { name: "gstRegisteredOn", label: "GST registration date", type: "date" }, { name: "gstStatus", label: "GST status" }, { name: "city", label: "City" }, { name: "stateCode", label: "GST state code", required: true, hint: "First two digits of the GSTIN. Rajasthan is 08." }, { name: "address", label: "Address", type: "textarea" },
+  { name: "gstin", label: "GSTIN", fill: gstFill() }, { name: "legalName", label: "Legal name" }, { name: "gstRegisteredOn", label: "GST registration date", type: "date" }, { name: "gstStatus", label: "GST status" }, { name: "city", label: "City" }, stateField, { name: "address", label: "Billing address (one line per row)", type: "textarea" },
 ];
+/** Customers can have goods delivered somewhere else. */
+const customerFields: Field[] = [...partyFields, { name: "shippingAddress", label: "Shipping address (if different)", type: "textarea" }];
 const dealFields: Field[] = [
   { name: "title", label: "Deal", required: true }, { name: "customerId", label: "Customer", from: "customers" }, { name: "leadName", label: "Lead name", hint: "For a lead that is not a customer yet" },
   { name: "value", label: "Value (₹)", type: "number", required: true }, { name: "stage", label: "Stage", options: opts(STAGES), required: true }, { name: "ownerId", label: "Owner", from: "people" }, { name: "notes", label: "Notes", type: "textarea" },
@@ -26,7 +28,7 @@ const two = (a: React.ReactNode, b?: React.ReactNode) => <><div className="item-
 
 interface Cfg { title: string; one: string; write: string; fields: Field[]; columns: Column[]; filters?: FilterDef[]; search?: string; blank?: Row; open?: (r: Row) => string }
 export const RESOURCES: Record<string, Cfg> = {
-  customers: { title: "Customers", one: "customer", write: "crm:write", fields: partyFields, search: "Search by name or GSTIN", open: (r) => `/customers/${r._id}`,
+  customers: { title: "Customers", one: "customer", write: "crm:write", fields: customerFields, search: "Search by name or GSTIN", open: (r) => `/customers/${r._id}`,
     columns: [
       { head: "Customer", sort: "name", cell: (r) => <div className="cust-name-cell"><div className="avatar sm">{initials(r.name)}</div><div>{two(r.name, r.email)}</div></div> },
       { head: "City", sort: "city", cell: (r) => r.city || "—" }, { head: "GSTIN", cell: (r) => <span className="item-sku">{r.gstin || "—"}</span> }, { head: "Open deals", cell: (r) => r.openDeals },
@@ -61,7 +63,7 @@ export function ResourcePage({ name }: { name: string }) {
     <>
       <PageHead title={cfg.title}>{can(cfg.write) && <button className="btn-accent-sm" onClick={() => setEdit({})}>+ Add {cfg.one}</button>}</PageHead>
       <Err m={error} />
-      <List path={name} columns={cfg.columns} filters={cfg.filters} search={cfg.search} version={version} emptyText={`No ${cfg.title.toLowerCase()} yet.`}
+      <List path={name} dates={name === "followups" ? "Due date" : "Added"} columns={cfg.columns} filters={cfg.filters} search={cfg.search} version={version} emptyText={`No ${cfg.title.toLowerCase()} yet.`}
         onRow={cfg.open ? (r) => router.push(cfg.open!(r)) : undefined}
         actions={can(cfg.write) ? (r) => (
           <>
@@ -97,7 +99,7 @@ export function CustomerProfile({ id }: { id: string }) {
   const { run, error } = useAction(() => { c.reload(); fus.reload(); });
   if (!c.data) return c.error ? <Err m={c.error} /> : <Loading />;
   const r = c.data;
-  const put = (patch: Row) => api(`customers/${id}`, "PUT", { ...pick(partyFields, r), contacts: r.contacts, tags: r.tags, ...patch });
+  const put = (patch: Row) => api(`customers/${id}`, "PUT", { ...pick(customerFields, r), contacts: r.contacts, tags: r.tags, ...patch });
   const tagged = (list: Row[] | undefined, slug: string): Row[] => (list ?? []).map((d) => ({ ...d, slug }));
   const docs = [...tagged(inv.data?.items, "invoices"), ...tagged(pro.data?.items, "proformas"), ...tagged(quo.data?.items, "quotations")].sort((a, b) => b.date.localeCompare(a.date));
   return (
@@ -111,7 +113,7 @@ export function CustomerProfile({ id }: { id: string }) {
         <div>
           <div className="profile-card">
             <div className="profile-avatar">{initials(r.name)}</div><div className="profile-name">{r.name}</div><div className="profile-sub">{r.address || r.city}</div>
-            {[["GSTIN", r.gstin], ["Phone", r.phone], ["Email", r.email], ["State code", r.stateCode], ["Lifetime value", inr(r.lifetimePaise)]].map(([k, v]) => <div key={k} className="profile-meta-row"><span>{k}</span><span>{v || "—"}</span></div>)}
+            {[["GSTIN", r.gstin], ["Phone", r.phone], ["Email", r.email], ["State", STATE_OPTIONS.find(([v]) => v === r.stateCode)?.[1] ?? r.stateCode], ["Lifetime value", inr(r.lifetimePaise)]].map(([k, v]) => <div key={k} className="profile-meta-row"><span>{k}</span><span>{v || "—"}</span></div>)}
             <div className="tag-row" style={{ flexWrap: "wrap", marginTop: 10 }}>{r.tags.map((t: string) => <span key={t} className="tag">{t}</span>)}{can("crm:write") && <button className="tag" onClick={() => setModal({ kind: "tags" })}>Edit tags</button>}</div>
           </div>
           <div className="profile-card" style={{ marginTop: 14 }}>
@@ -138,17 +140,19 @@ export function CustomerProfile({ id }: { id: string }) {
           </div>
           <div className="profile-card" style={{ marginBottom: 14 }}>
             <div className="section-title">Deals</div>
-            <div className="scroll"><table><thead><tr><th>Deal</th><th>Stage</th><th>Value</th></tr></thead>
-              <tbody>{deals.data?.items.map((d) => <tr key={d._id}><td>{d.title}</td><td><Stamp s={d.stage} /></td><td className="qty">{inr(d.valuePaise)}</td></tr>)}</tbody></table></div>
+            {deals.data?.items.length === 0 && <div className="contact-role">No deals yet.</div>}
+            <div className="scroll" hidden={!deals.data?.items.length}><table className="cards"><thead><tr><th>Deal</th><th>Stage</th><th>Value</th></tr></thead>
+              <tbody>{deals.data?.items.map((d) => <tr key={d._id}><td data-label="Deal">{d.title}</td><td data-label="Stage"><Stamp s={d.stage} /></td><td data-label="Value" className="qty">{inr(d.valuePaise)}</td></tr>)}</tbody></table></div>
           </div>
           {sales && <div className="profile-card">
             <div className="section-title">Recent documents</div>
-            <div className="scroll"><table><thead><tr><th>Document</th><th>Date</th><th>Status</th><th>Amount</th></tr></thead>
-              <tbody>{docs.map((d) => <tr key={d._id} className="click" onClick={() => router.push(`/${d.slug}/${d._id}`)}><td className="item-sku">{d.number ?? "Draft invoice"}</td><td>{day(d.date)}</td><td><Stamp s={d.displayStatus} /></td><td className="qty">{inr(d.totalPaise)}</td></tr>)}</tbody></table></div>
+            {docs.length === 0 && <div className="contact-role">No documents yet.</div>}
+            <div className="scroll" hidden={!docs.length}><table className="cards"><thead><tr><th>Document</th><th>Date</th><th>Status</th><th>Amount</th></tr></thead>
+              <tbody>{docs.map((d) => <tr key={d._id} className="click" onClick={() => router.push(`/${d.slug}/${d._id}`)}><td data-label="Document" className="item-sku">{d.number ?? "Draft invoice"}</td><td data-label="Date">{day(d.date)}</td><td data-label="Status"><Stamp s={d.displayStatus} /></td><td data-label="Amount" className="qty">{inr(d.totalPaise)}</td></tr>)}</tbody></table></div>
           </div>}
         </div>
       </div>
-      {modal?.kind === "edit" && <FormModal title="Edit customer" fields={partyFields} initial={pick(partyFields, r)} onClose={() => setModal(null)} onSubmit={async (v) => { await put(v); c.reload(); }} />}
+      {modal?.kind === "edit" && <FormModal title="Edit customer" fields={customerFields} initial={pick(customerFields, r)} onClose={() => setModal(null)} onSubmit={async (v) => { await put(v); c.reload(); }} />}
       {modal?.kind === "tags" && <FormModal title="Tags" fields={[{ name: "tags", label: "Tags, separated by commas" }]} initial={{ tags: r.tags.join(", ") }} onClose={() => setModal(null)} onSubmit={async (v) => { await put({ tags: v.tags.split(",").map((t: string) => t.trim()).filter(Boolean) }); c.reload(); }} />}
       {modal?.kind === "contact" && <FormModal title="Contact" fields={contactFields} initial={modal.index !== undefined ? r.contacts[modal.index] : {}} onClose={() => setModal(null)}
         onSubmit={async (v) => { const list = [...r.contacts]; if (modal.index !== undefined) list[modal.index] = v; else list.push(v); await put({ contacts: list }); c.reload(); }} />}
@@ -210,7 +214,7 @@ export function RecordPage({ name, id }: { name: "vendors" | "items" | "warehous
   const router = useRouter();
   const { data: r, error } = useLoad<Row>(`${name}/${id}`);
   if (!r) return error ? <Err m={error} /> : <Loading />;
-  const facts = cfg.fields.filter((f) => f.name !== "name").map((f) => [f.label, r[f.name]]);
+  const facts = cfg.fields.filter((f) => f.name !== "name").map((f) => [f.label, f.options?.find(([v]) => v === r[f.name])?.[1] ?? r[f.name]]);
   return (
     <>
       <PageHead eyebrow={cfg.one} title={r.name} />
