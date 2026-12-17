@@ -1,5 +1,5 @@
 /** Money is integer paise, quantity is integer thousandths, percentages are integer hundredths. */
-export interface LineInput { description: string; itemId?: string | null; unit: string; qty: number; rate: number; discount: number; tax: number }
+export interface LineInput { description: string; hsn?: string; itemId?: string | null; unit: string; qty: number; rate: number; discount: number; tax: number }
 
 const div = (n: bigint, d: bigint) => (n * 2n + d) / (d * 2n); // round half up, non-negative
 export const toPaise = (rupees: number) => Math.round(rupees * 100);
@@ -10,7 +10,7 @@ export function computeLine(l: LineInput) {
   const discountBp = Math.round(l.discount * 100), taxBp = Math.round(l.tax * 100);
   const taxable = Number(div(BigInt(qtyMilli) * BigInt(ratePaise) * BigInt(10000 - discountBp), 10_000_000n));
   const tax = Number(div(BigInt(taxable) * BigInt(taxBp), 10_000n));
-  return { description: l.description, itemId: l.itemId ?? null, unit: l.unit, qtyMilli, ratePaise, discountBp, taxBp, taxablePaise: taxable, taxPaise: tax, amountPaise: taxable + tax };
+  return { description: l.description, hsn: l.hsn ?? "", itemId: l.itemId ?? null, unit: l.unit, qtyMilli, ratePaise, discountBp, taxBp, taxablePaise: taxable, taxPaise: tax, amountPaise: taxable + tax };
 }
 
 export function computeTotals(input: LineInput[], intraState: boolean) {

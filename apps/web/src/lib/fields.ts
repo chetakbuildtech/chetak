@@ -11,3 +11,4 @@ export const money = z.number().min(0).max(1e9).refine(places(2), "At most 2 dec
 export const qty = z.number().positive("Must be more than 0").max(1e7).refine(places(3), "At most 3 decimals");
 export const percent = z.number().min(0).max(100).refine(places(2), "At most 2 decimals");
 export const ref = z.string().max(40);
+export const hsn = z.string().trim().regex(/^$|^\d{4,8}$/, "4 to 8 digits").default("");

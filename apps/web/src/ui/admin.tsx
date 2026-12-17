@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, Row, useLoad, useCan, useMe, inr, day, label, Stamp } from "./lib";
+import { gstFill } from "./gst";
 import { PageHead, Field, FormModal, List, Err, Loading, Input, fieldErrors, useAction, remove } from "./components";
 
 const ROLES: [string, string][] = ["SUPER_ADMIN", "MANAGER", "SALES", "ACCOUNTS", "VIEWER"].map((r) => [r, label(r)]);
@@ -40,7 +41,7 @@ export function Transactions() {
       <List path="stock/moves" version={version} emptyText="No stock movements yet." columns={[
         { head: "Date", cell: (r) => day(r.date) }, { head: "Item", cell: (r) => r.itemName }, { head: "Type", cell: (r) => label(r.kind) },
         { head: "Warehouse", cell: (r) => (r.toWarehouseName ? `${r.warehouseName} → ${r.toWarehouseName}` : r.warehouseName) },
-        { head: "Quantity", cell: (r) => <span className="qty">{r.toWarehouseName ? Math.abs(r.qty) : r.qty}</span> }, { head: "Note", cell: (r) => r.note }, { head: "By", cell: (r) => r.by },
+        { head: "Quantity", cell: (r) => <span className="qty">{r.toWarehouseName ? Math.abs(r.qty) : r.qty}</span> }, { head: "Note", cell: (r) => r.note }, { head: "Document", cell: (r) => r.sourceNumber ?? "—" }, { head: "By", cell: (r) => r.by },
       ]} />
       {open && <FormModal title="Stock transaction" initial={{ kind: "in" }} onClose={() => setOpen(false)} fields={[
         { name: "kind", label: "Type", options: [["in", "Stock in"], ["out", "Stock out"], ["transfer", "Transfer"]], required: true },
@@ -126,6 +127,11 @@ export function Company() {
   const act = useAction();
   useEffect(() => { if (data) setV({ ...data, taxRates: data.taxRates.join(", ") }); }, [data]);
   if (!v) return error ? <Err m={error} /> : <Loading />;
+  const fetchGst = () => act.run(async () => {
+    const out = await gstFill()(v);
+    setSaved(out.note);
+    setV((o) => ({ ...o, ...Object.fromEntries(Object.entries(out.values).filter(([k]) => companyFields.some((f) => f.name === k))) }));
+  });
   const save = () => act.run(async () => {
     setErrors({}); setSaved("");
     const body = Object.fromEntries(companyFields.map((f) => [f.name, f.name === "taxRates" ? String(v.taxRates).split(",").map((x) => Number(x.trim())) : v[f.name] ?? ""]));
@@ -144,7 +150,7 @@ export function Company() {
       <div className="profile-card" style={{ maxWidth: 640 }}>
         {(data?.hasLogo || logoVersion > 0) && <img src={`/api/v1/company/logo?v=${logoVersion}`} alt="Company logo" style={{ maxHeight: 60, marginBottom: 14 }} />}
         {can("company:write") && <div className="field"><label htmlFor="logo">Logo (PNG or JPEG, under 130 KB)</label><input id="logo" type="file" accept="image/png,image/jpeg" onChange={(e) => upload(e.target.files?.[0])} /></div>}
-        {companyFields.map((f) => <Input key={f.name} f={f} value={v[f.name]} error={errors[f.name]} onChange={(x) => { setSaved(""); setV({ ...v, [f.name]: x }); }} />)}
+        {companyFields.map((f) => <div key={f.name}><Input f={f} value={v[f.name]} error={errors[f.name]} onChange={(x) => { setSaved(""); setV({ ...v, [f.name]: x }); }} />{f.name === "gstin" && can("company:write") && <div style={{ margin: "-6px 0 14px" }}><button type="button" className="btn-secondary" disabled={act.busy || !v.gstin} onClick={fetchGst}>Fetch GST details</button></div>}</div>)}
         {can("company:write") && <button className="btn-accent-sm" disabled={act.busy} onClick={save}>Save</button>}
       </div>
     </>
@@ -177,7 +183,7 @@ export function Platform() {
             <td><div className="row-actions"><button className="icon-btn" onClick={() => act.run(() => api(`platform/tenants/${t.id}`, "PATCH", { status: t.status === "active" ? "suspended" : "active" }), t.status === "active" ? `Suspend ${t.name}? All its users lose access.` : undefined)}>{t.status === "active" ? "Suspend" : "Reactivate"}</button></div></td></tr>)}</tbody></table>
       )}</div>
       {open && <FormModal title="Add company" initial={{}} onClose={() => setOpen(false)} fields={[
-        { name: "name", label: "Company name", required: true }, { name: "stateCode", label: "GST state code", required: true }, { name: "gstin", label: "GSTIN" },
+        { name: "name", label: "Company name", required: true }, { name: "stateCode", label: "GST state code", required: true }, { name: "gstin", label: "GSTIN", fill: gstFill() }, { name: "address", label: "Address", type: "textarea" },
         { name: "adminName", label: "Super admin name", required: true }, { name: "adminEmail", label: "Super admin email", type: "email", required: true }, { ...pw(true), name: "adminPassword" },
       ]} onSubmit={async (v) => { await api("platform/tenants", "POST", v); reload(); }} />}
     </>

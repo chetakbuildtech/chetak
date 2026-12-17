@@ -5,7 +5,7 @@ import { HttpError } from "./core";
 import { qty, ref, opt } from "./fields";
 import { toMilli, todayIST } from "./money";
 
-interface Move { itemId: string; warehouseId: string; deltaMilli: number; kind: string; note: string; toWarehouseId?: string }
+interface Move { itemId: string; warehouseId: string; deltaMilli: number; kind: string; note: string; toWarehouseId?: string; sourceType?: string; sourceId?: string; sourceNumber?: string }
 
 async function adjust(c: Ctx, session: ClientSession, itemId: string, warehouseId: string, delta: number) {
   const b = await scoped(c, "balances", session);

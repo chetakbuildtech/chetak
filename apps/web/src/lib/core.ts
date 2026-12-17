@@ -24,6 +24,7 @@ async function connect() {
     ix("sessions", { userId: 1 }),
     ix("sessions", { expiresAt: 1 }, { expireAfterSeconds: 0 }),
     ix("limits", { expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    ix("gstcache", { expiresAt: 1 }, { expireAfterSeconds: 0 }),
     ix("audit", { tenantId: 1, at: -1 }),
     ix("documents", { tenantId: 1, type: 1, createdAt: -1 }),
     ix("documents", { tenantId: 1, type: 1, number: 1 }, { unique: true, partialFilterExpression: { number: { $type: "string" } } }),

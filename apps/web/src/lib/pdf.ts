@@ -61,13 +61,13 @@ export async function buildPdf(doc: Doc, company: Doc, party: Doc, logo: { data:
   block([party.address, party.city, party.gstin && `GSTIN: ${party.gstin}`, `Place of supply: state ${doc.placeOfSupply}`].filter(Boolean).join("\n"), 8.5, 450, soft);
   y -= 12;
 
-  const cols = [[300, "QTY"], [370, "RATE"], [415, "DISC%"], [455, "TAX%"], [550, "AMOUNT"]] as const;
+  const cols = [[245, "HSN"], [300, "QTY"], [370, "RATE"], [415, "DISC%"], [455, "TAX%"], [550, "AMOUNT"]] as const;
   const header = () => { put("DESCRIPTION", 45, 7.5, reg, soft); for (const [x, h] of cols) right(h, x, 7.5, reg, soft); y -= 7; rule(); y -= 15; };
   header();
   for (const l of doc.lines) {
-    const desc = wrap(l.description, reg, 9, 185);
+    const desc = wrap(l.description, reg, 9, 160);
     if (y - desc.length * 12 < 60) { page = pdf.addPage([595, 842]); y = 795; header(); }
-    right(`${l.qtyMilli / 1000} ${l.unit}`, 300, 8.5); right(inr(l.ratePaise), 370, 8.5); right(`${l.discountBp / 100}`, 415, 8.5); right(`${l.taxBp / 100}`, 455, 8.5); right(inr(l.amountPaise), 550, 8.5);
+    right(l.hsn || "-", 245, 8.5); right(`${l.qtyMilli / 1000} ${l.unit}`, 300, 8.5); right(inr(l.ratePaise), 370, 8.5); right(`${l.discountBp / 100}`, 415, 8.5); right(`${l.taxBp / 100}`, 455, 8.5); right(inr(l.amountPaise), 550, 8.5);
     for (const d of desc) { put(d, 45); y -= 12; }
     y -= 1; rule(); y -= 14;
   }

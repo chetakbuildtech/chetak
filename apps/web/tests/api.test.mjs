@@ -1,4 +1,5 @@
-import { test, before, describe } from "node:test";
+import { test, before, after, describe } from "node:test";
+import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -44,7 +45,7 @@ const roles = {};
 const ids = {};
 const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const future = new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10);
-const line = (description, qty, rate, discount = 0, tax = 18, itemId = null) => ({ description, itemId, unit: "BAG", qty, rate, discount, tax });
+const line = (description, qty, rate, discount = 0, tax = 18, itemId = null) => ({ description, itemId, hsn: "2523", unit: "BAG", qty, rate, discount, tax });
 
 before(async () => {
   execFileSync("node", ["scripts/create-developer.mjs"], { env: { ...process.env, DEVELOPER_EMAIL: "dev@chetak.test", DEVELOPER_PASSWORD: PW } });
@@ -137,7 +138,7 @@ describe("CRM records", () => {
     const base = { customers: { name: "Rajlaxmi Builders", email: "contact@rajlaxmi.in", phone: "+91 98280 44120", gstin: "08AAACR1234M1Z5", city: "Jodhpur", stateCode: "08" },
       vendors: { name: "Shree Cement Ltd", city: "Beawar", stateCode: "08" },
       warehouses: { name: "Boranada", city: "Jodhpur" },
-      items: { name: "OPC 53 Grade Cement", sku: "OPC53", unit: "BAG", rate: 380, taxRate: 18, reorderLevel: 100 } };
+      items: { name: "OPC 53 Grade Cement", sku: "OPC53", hsn: "2523", unit: "BAG", rate: 380, taxRate: 18, reorderLevel: 100 } };
     for (const [name, data] of Object.entries(base)) {
       const made = await A.post(name, data);
       ids[name] = made._id;
@@ -381,6 +382,82 @@ describe("role management and username sign-in", () => {
     await A.post("users", { name: "Site", email: "site@a.test", username: "SiteOffice", role: "VIEWER", password: PW });
     await login("SITEOFFICE");
     await B.post("users", { name: "Dup", email: "d@b.test", username: "siteoffice", role: "VIEWER", password: PW }, 409);
+  });
+});
+
+describe("relations between modules", () => {
+  test("lead to deal to quotation to invoice stays linked", async () => {
+    const deal = await A.post("deals", { title: "Site B", customerId: ids.customers, value: 5000, stage: "new" });
+    const f = await A.post("followups", { type: "call", note: "Price", dueDate: today, dealId: deal._id });
+    assert.equal(f.customerId, ids.customers);
+    const other = await A.post("customers", { name: "Someone else", stateCode: "08" });
+    await A.post("followups", { type: "call", note: "x", dueDate: today, dealId: deal._id, customerId: other._id }, 422);
+    await A.post("quotations", { partyId: other._id, dealId: deal._id, date: today, lines: [line("x", 1, 1)] }, 422);
+    const q = await A.post("quotations", { partyId: ids.customers, dealId: deal._id, date: today, lines: [line("Cement", 10, 380, 0, 18, ids.items)] });
+    assert.equal((await A.get(`deals/${deal._id}`)).stage, "quoted");
+    await A.put(`deals/${deal._id}`, { title: "Site B", customerId: other._id, value: 5000, stage: "quoted" }, 409);
+    await A.del(`deals/${deal._id}`, 409);
+    await A.post(`quotations/${q._id}/status`, { status: "sent" });
+    await A.post(`quotations/${q._id}/status`, { status: "accepted" });
+    assert.equal((await A.get(`deals/${deal._id}`)).stage, "won");
+    const inv = await A.post(`quotations/${q._id}/convert-to-invoice`);
+    assert.equal(inv.dealId, deal._id); assert.equal(inv.sourceId, q._id);
+    ids.linked = inv._id;
+  });
+  test("HSN code is required to issue an invoice", async () => {
+    const d = await A.post("invoices", { partyId: ids.customers, date: today, lines: [{ ...line("Loading", 1, 100), hsn: "" }] });
+    await A.post(`invoices/${d._id}/issue`, {}, 409);
+    await A.del(`invoices/${d._id}`);
+    await A.post("items", { name: "Bad", sku: "BAD", unit: "KG", rate: 1, taxRate: 18, hsn: "12" }, 422);
+  });
+  test("dispatch takes stock out, in trips, linked to the invoice", async () => {
+    const i = `invoices/${ids.linked}`;
+    const send = (qty) => ({ warehouseId: ids.warehouses, vehicle: "RJ19 1234", lines: [{ index: 0, qty }] });
+    const before = (await A.get(`items/${ids.items}`)).onHand;
+    await A.post(`${i}/dispatch`, send(1), 409);
+    await A.post(`${i}/issue`);
+    await A.post(`${i}/dispatch`, send(4));
+    await A.post(`${i}/dispatch`, send(7), 422);
+    await A.post(`${i}/cancel`, { reason: "x" }, 409);
+    await A.post(`${i}/dispatch`, send(6));
+    const item = await A.get(`items/${ids.items}`);
+    assert.equal(item.onHand, before - 10);
+    assert.equal(item.stock.reduce((s, x) => s + x.qty, 0), item.onHand);
+    const moves = (await A.get(`stock/moves?itemId=${ids.items}&limit=100`)).items.filter((m) => m.sourceId === ids.linked);
+    assert.equal(moves.length, 2);
+    assert.ok((await A.get(`warehouses/${ids.warehouses}`)).stock.length >= 1);
+    await B.post(`${i}/dispatch`, send(1), 422);
+  });
+  test("a user who owns work cannot be deleted", async () => {
+    const u = (await A.get("users?q=viewer@")).items[0];
+    await A.post("deals", { title: "Owned", value: 1, stage: "new", ownerId: u.id });
+    await A.del(`users/${u.id}`, 409);
+  });
+});
+
+describe("GST lookup", () => {
+  let provider, calls = 0;
+  before(async () => {
+    provider = createServer((req, res) => {
+      calls++;
+      if (req.headers["x-api-key"] !== "test-key") { res.writeHead(401).end(); return; }
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: { lgnm: "UPSTATE FOODS LLP", tradeNam: "Upstate", sts: "Active", rgdt: "01/07/2017", ctb: "Limited Liability Partnership", pradr: { addr: { bno: "12", st: "MG Road", dst: "Pune", stcd: "Maharashtra", pncd: "411001" } } } }));
+    });
+    await new Promise((r) => provider.listen(3199, "127.0.0.1", r));
+  });
+  after(() => provider.close());
+  test("fills business details, converts the date, and caches", async () => {
+    const r = await A.get("gst/27aapfu0939f1zv");
+    assert.equal(r.stateCode, "27"); assert.equal(r.pan, "AAPFU0939F");
+    assert.equal(r.details.registeredOn, "2017-07-01"); assert.equal(r.details.city, "Pune");
+    await A.get("gst/27AAPFU0939F1ZV");
+    assert.equal(calls, 1);
+    await A.post("customers", { name: "Upstate", gstin: r.gstin, legalName: r.details.legalName, gstRegisteredOn: r.details.registeredOn, gstStatus: r.details.status, stateCode: "27" });
+  });
+  test("a mistyped GSTIN is refused without calling the provider; viewers cannot look up", async () => {
+    await A.get("gst/27AAPFU0939F1ZA", 422);
+    await (await login("viewer@a.test")).get("gst/27AAPFU0939F1ZV", 403);
+    assert.equal(calls, 1);
   });
 });
 

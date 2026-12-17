@@ -31,8 +31,7 @@ Needs a local MongoDB replica set. 33 scenario tests; they refuse to run against
 
 ## Not built yet
 - Android app
-- HSN/SAC codes on items and invoices (normally required on GST invoices)
 - Tally integration (status is marked by hand)
-- Automatic stock deduction when an invoice is issued
+- GST business details need a provider key (see .env.example); not tested with a real provider
 - Follow-up reminders/notifications, password reset by email, custom roles, OpenAPI spec
 - Drop-downs and the pipeline board show at most 100 records

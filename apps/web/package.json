@@ -9,7 +9,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "create-developer": "node scripts/create-developer.mjs",
-    "create-user": "node --env-file=.env.local scripts/create-user.mjs"
+    "create-user": "node --env-file=.env.local scripts/create-user.mjs",
+    "check-data": "node --env-file=.env.local scripts/check-data.mjs"
   },
   "keywords": [],
   "author": "",

@@ -35,7 +35,7 @@ export function DocList({ slug }: { slug: string }) {
   );
 }
 
-const blankLine = () => ({ description: "", itemId: "", unit: "", qty: "1", rate: "", discount: "0", tax: "18" });
+const blankLine = () => ({ description: "", hsn: "", itemId: "", unit: "", qty: "1", rate: "", discount: "0", tax: "18" });
 
 /** Preview only. The server recalculates and is the figure that is saved. */
 function preview(l: Row) {
@@ -51,8 +51,8 @@ function Builder({ slug, doc, onClose }: { slug: string; doc?: Row; onClose?: ()
   const query = useSearchParams();
   const items = useLoad<{ items: Row[] }>("items?limit=100&sort=name");
   const company = useLoad<Row>("company");
-  const [head, setHead] = useState<Row>(() => ({ partyId: doc?.partyId ?? query.get("party") ?? "", date: doc?.date ?? today(), validUntil: doc?.validUntil ?? "", dueDate: doc?.dueDate ?? "", expectedDate: doc?.expectedDate ?? "", placeOfSupply: doc?.placeOfSupply ?? "", terms: doc?.terms ?? "" }));
-  const [lines, setLines] = useState<Row[]>(() => doc ? doc.lines.map((l: Row) => ({ description: l.description, itemId: l.itemId ?? "", unit: l.unit, qty: String(l.qtyMilli / 1000), rate: String(l.ratePaise / 100), discount: String(l.discountBp / 100), tax: String(l.taxBp / 100) })) : [blankLine()]);
+  const [head, setHead] = useState<Row>(() => ({ partyId: doc?.partyId ?? query.get("party") ?? "", dealId: doc?.dealId ?? query.get("deal") ?? "", date: doc?.date ?? today(), validUntil: doc?.validUntil ?? "", dueDate: doc?.dueDate ?? "", expectedDate: doc?.expectedDate ?? "", placeOfSupply: doc?.placeOfSupply ?? "", terms: doc?.terms ?? "" }));
+  const [lines, setLines] = useState<Row[]>(() => doc ? doc.lines.map((l: Row) => ({ description: l.description, hsn: l.hsn ?? "", itemId: l.itemId ?? "", unit: l.unit, qty: String(l.qtyMilli / 1000), rate: String(l.ratePaise / 100), discount: String(l.discountBp / 100), tax: String(l.taxBp / 100) })) : [blankLine()]);
   const [error, setError] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -67,7 +67,7 @@ function Builder({ slug, doc, onClose }: { slug: string; doc?: Row; onClose?: ()
     try {
       const body = {
         ...head, placeOfSupply: head.placeOfSupply || undefined,
-        lines: lines.map((l) => ({ description: l.description, itemId: l.itemId || null, unit: l.unit, qty: Number(l.qty), rate: Number(l.rate), discount: Number(l.discount), tax: Number(l.tax) })),
+        lines: lines.map((l) => ({ description: l.description, hsn: l.hsn, itemId: l.itemId || null, unit: l.unit, qty: Number(l.qty), rate: Number(l.rate), discount: Number(l.discount), tax: Number(l.tax) })),
       };
       const out = await api<Row>(doc ? `${slug}/${doc._id}` : slug, doc ? "PUT" : "POST", body);
       if (onClose) onClose();
@@ -90,6 +90,7 @@ function Builder({ slug, doc, onClose }: { slug: string; doc?: Row; onClose?: ()
           <div className="builder-header-panel">
             <div className="builder-row">
               {f("partyId", k.partyLabel, { from: k.party, required: true })}
+              {slug !== "purchase-orders" && head.partyId && f("dealId", "Deal (optional)", { from: `deals?customerId=${head.partyId}` })}
               {f("date", "Date", { type: "date", required: true })}
               {k.extra && f(k.extra[0], k.extra[1], { type: "date" })}
               {slug !== "purchase-orders" && f("placeOfSupply", "Place of supply (state code)", { hint: "Blank uses the customer's state" })}
@@ -97,16 +98,17 @@ function Builder({ slug, doc, onClose }: { slug: string; doc?: Row; onClose?: ()
           </div>
           <div className="line-items-panel">
             <table className="li-table">
-              <thead><tr><th style={{ width: "34%" }}>Item</th><th>Qty</th><th>Unit</th><th>Rate</th><th>Disc %</th><th>Tax %</th><th>Amount</th><th /></tr></thead>
+              <thead><tr><th style={{ width: "34%" }}>Item</th><th>HSN</th><th>Qty</th><th>Unit</th><th>Rate</th><th>Disc %</th><th>Tax %</th><th>Amount</th><th /></tr></thead>
               <tbody>
                 {lines.map((l, i) => (
                   <tr key={i}>
                     <td>
-                      <select aria-label="Stock item" value={l.itemId} onChange={(e) => { const it = items.data?.items.find((x) => x._id === e.target.value); line(i, it ? { itemId: it._id, description: it.name, unit: it.unit, rate: String(it.rate), tax: String(it.taxRate) } : { itemId: "" }); }}>
+                      <select aria-label="Stock item" value={l.itemId} onChange={(e) => { const it = items.data?.items.find((x) => x._id === e.target.value); line(i, it ? { itemId: it._id, description: it.name, hsn: it.hsn ?? "", unit: it.unit, rate: String(it.rate), tax: String(it.taxRate) } : { itemId: "" }); }}>
                         <option value="">Custom line</option>{items.data?.items.map((x) => <option key={x._id} value={x._id}>{x.name}</option>)}
                       </select>
                       <input aria-label="Description" placeholder="Description" value={l.description} onChange={(e) => line(i, { description: e.target.value })} style={{ marginTop: 6 }} />
                     </td>
+                    <td><input aria-label="HSN code" className="mono" value={l.hsn} onChange={(e) => line(i, { hsn: e.target.value })} /></td>
                     <td><input aria-label="Quantity" className="mono" inputMode="decimal" value={l.qty} onChange={(e) => line(i, { qty: e.target.value })} /></td>
                     <td><input aria-label="Unit" value={l.unit} onChange={(e) => line(i, { unit: e.target.value })} /></td>
                     <td><input aria-label="Rate" className="mono" inputMode="decimal" value={l.rate} onChange={(e) => line(i, { rate: e.target.value })} /></td>
@@ -146,8 +148,8 @@ function DocDetail({ slug, id }: { slug: string; id: string }) {
   const can = useCan();
   const router = useRouter();
   const { data: d, error, reload } = useLoad<Row>(`${slug}/${id}`);
-  const warehouses = useLoad<{ items: Row[] }>(slug === "purchase-orders" ? "warehouses?limit=100" : null);
-  const [modal, setModal] = useState<"pay" | "cancel" | "receive" | null>(null);
+  const warehouses = useLoad<{ items: Row[] }>(["purchase-orders", "invoices"].includes(slug) ? "warehouses?limit=100" : null);
+  const [modal, setModal] = useState<"pay" | "cancel" | "receive" | "dispatch" | null>(null);
   const [editing, setEditing] = useState(false);
   const [requestId, setRequestId] = useState("");
   const act = useAction(reload);
@@ -158,6 +160,7 @@ function DocDetail({ slug, id }: { slug: string; id: string }) {
   const convert = (to: string, target: string) => async () => { const out = await api<Row>(`${slug}/${id}/convert-to-${to}`, "POST", {}); router.push(`/${target}/${out._id}`); };
   const btn = (text: string, fn: () => void, primary = false) => <button className={primary ? "btn-accent-sm" : "btn-secondary"} disabled={act.busy} onClick={fn}>{text}</button>;
   const pending = d.lines.map((l: Row, i: number) => ({ i, l, left: (l.qtyMilli - (l.receivedMilli ?? 0)) / 1000 })).filter((x: Row) => x.left > 0);
+  const toSend = d.lines.map((l: Row, i: number) => ({ i, l, left: (l.qtyMilli - (l.dispatchedMilli ?? 0)) / 1000 })).filter((x: Row) => x.l.itemId && x.left > 0);
   const paidPct = d.totalPaise ? Math.round(((d.paidPaise ?? 0) / d.totalPaise) * 100) : 0;
   const live = ["sent", "accepted"].includes(d.status);
   return (
@@ -171,7 +174,8 @@ function DocDetail({ slug, id }: { slug: string; id: string }) {
         {write && ["quotations", "proformas"].includes(slug) && d.status === "sent" && <>{btn("Accepted", () => act.run(post("status", { status: "accepted" })))}{btn("Rejected", () => act.run(post("status", { status: "rejected" }), "Mark as rejected?"))}</>}
         {write && slug === "quotations" && live && btn("Convert to proforma", () => act.run(convert("proforma", "proformas")))}
         {write && ["quotations", "proformas"].includes(slug) && live && btn("Convert to tax invoice →", () => act.run(convert("invoice", "invoices")), true)}
-        {write && slug === "invoices" && d.status === "issued" && !d.paidPaise && btn("Cancel invoice", () => setModal("cancel"))}
+        {write && slug === "invoices" && d.status === "issued" && !d.paidPaise && !d.lines.some((l: Row) => l.dispatchedMilli) && btn("Cancel invoice", () => setModal("cancel"))}
+        {can("stock:write") && slug === "invoices" && ["issued", "partial", "paid"].includes(d.status) && toSend.length > 0 && btn("Dispatch goods", () => setModal("dispatch"))}
         {can("payments:write") && slug === "invoices" && ["issued", "partial"].includes(d.status) && btn("+ Record payment", () => { setRequestId(crypto.randomUUID()); setModal("pay"); }, true)}
         {write && slug === "purchase-orders" && ["draft", "sent"].includes(d.status) && btn("Cancel order", () => act.run(post("status", { status: "cancelled" }), "Cancel this purchase order?"))}
         {write && slug === "purchase-orders" && ["sent", "partial"].includes(d.status) && btn("Receive goods", () => setModal("receive"), true)}
@@ -181,8 +185,8 @@ function DocDetail({ slug, id }: { slug: string; id: string }) {
         <div style={{ minWidth: 0 }}>
           <div className="line-items-panel">
             <table>
-              <thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Disc%</th><th>Tax%</th><th>Amount</th>{slug === "purchase-orders" && <th>Received</th>}</tr></thead>
-              <tbody>{d.lines.map((l: Row, i: number) => <tr key={i}><td className="item-name">{l.description}</td><td className="qty">{l.qtyMilli / 1000} {l.unit}</td><td className="qty">{inr(l.ratePaise)}</td><td className="qty">{l.discountBp / 100}</td><td className="qty">{l.taxBp / 100}</td><td className="qty">{inr(l.amountPaise)}</td>{slug === "purchase-orders" && <td className="qty">{(l.receivedMilli ?? 0) / 1000}</td>}</tr>)}</tbody>
+              <thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Disc%</th><th>Tax%</th><th>Amount</th>{slug === "purchase-orders" && <th>Received</th>}{slug === "invoices" && <th>Dispatched</th>}</tr></thead>
+              <tbody>{d.lines.map((l: Row, i: number) => <tr key={i}><td><div className="item-name">{l.description}</div><div className="item-sku">{l.hsn ? `HSN ${l.hsn}` : "No HSN code"}</div></td><td className="qty">{l.qtyMilli / 1000} {l.unit}</td><td className="qty">{inr(l.ratePaise)}</td><td className="qty">{l.discountBp / 100}</td><td className="qty">{l.taxBp / 100}</td><td className="qty">{inr(l.amountPaise)}</td>{slug === "purchase-orders" && <td className="qty">{(l.receivedMilli ?? 0) / 1000}</td>}{slug === "invoices" && <td className="qty">{l.itemId ? (l.dispatchedMilli ?? 0) / 1000 : "—"}</td>}</tr>)}</tbody>
             </table>
           </div>
           {d.terms && <div className="profile-card" style={{ marginTop: 14 }}><div className="section-title">Terms</div><div className="followup-note">{d.terms}</div></div>}
@@ -213,6 +217,9 @@ function DocDetail({ slug, id }: { slug: string; id: string }) {
         fields={[{ name: "amount", label: "Amount received (₹)", type: "number", required: true, hint: `Balance due ${inr(d.duePaise)}. Paying it all marks the invoice Paid.` }, { name: "date", label: "Payment date", type: "date", required: true }, { name: "reference", label: "Reference (optional)", hint: "UTR or cheque number" }]}
         onSubmit={async (v) => { await api(`invoices/${id}/payments`, "POST", { ...v, requestId }); reload(); }} />}
       {modal === "cancel" && <FormModal title="Cancel invoice" submit="Cancel invoice" initial={{}} onClose={() => setModal(null)} fields={[{ name: "reason", label: "Reason", type: "textarea", required: true }]} onSubmit={async (v) => { await post("cancel", v)(); reload(); }} />}
+      {modal === "dispatch" && <FormModal title="Dispatch goods" submit="Dispatch" onClose={() => setModal(null)} initial={Object.fromEntries(toSend.map((x: Row) => [`q${x.i}`, x.left]))}
+        fields={[{ name: "warehouseId", label: "From warehouse", options: (warehouses.data?.items ?? []).map((w) => [w._id, w.name]), required: true }, { name: "vehicle", label: "Vehicle number" }, ...toSend.map((x: Row): Field => ({ name: `q${x.i}`, label: `${x.l.description} (${x.left} ${x.l.unit} to send)`, type: "number" }))]}
+        onSubmit={async (v) => { await post("dispatch", { warehouseId: v.warehouseId, vehicle: v.vehicle, lines: toSend.filter((x: Row) => v[`q${x.i}`] > 0).map((x: Row) => ({ index: x.i, qty: v[`q${x.i}`] })) })(); reload(); }} />}
       {modal === "receive" && <FormModal title="Receive goods" submit="Receive" onClose={() => setModal(null)} initial={Object.fromEntries(pending.map((x: Row) => [`q${x.i}`, x.left]))}
         fields={[{ name: "warehouseId", label: "Warehouse", options: (warehouses.data?.items ?? []).map((w) => [w._id, w.name]), required: true }, ...pending.map((x: Row): Field => ({ name: `q${x.i}`, label: `${x.l.description} (${x.left} ${x.l.unit} pending)`, type: "number" }))]}
         onSubmit={async (v) => { await post("receive", { warehouseId: v.warehouseId, lines: pending.filter((x: Row) => v[`q${x.i}`] > 0).map((x: Row) => ({ index: x.i, qty: v[`q${x.i}`] })) })(); reload(); }} />}

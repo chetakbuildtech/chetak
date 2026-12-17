@@ -3,7 +3,7 @@ import { Filter, ClientSession } from "mongodb";
 import { route, body, audit, scoped, pageArgs, searchRegex, inTransaction, id, Ctx, Doc } from "./api";
 import { mongo, HttpError } from "./core";
 import { computeTotals, financialYear, todayIST, toPaise, toMilli, LineInput } from "./money";
-import { text, opt, date, money, qty, percent, ref, stateCode } from "./fields";
+import { text, opt, date, money, qty, percent, ref, stateCode, hsn } from "./fields";
 import { buildPdf } from "./pdf";
 import { readFile, saveFile } from "./storage";
 import { moveStock } from "./routes-stock";
@@ -24,9 +24,9 @@ const TRANSITIONS: Record<string, Record<string, string[]>> = {
   purchase: { draft: ["sent", "cancelled"], sent: ["cancelled"] },
 };
 
-const lineSchema = z.strictObject({ description: text(200), itemId: ref.nullable().default(null), unit: text(12), qty, rate: money, discount: percent.default(0), tax: percent });
+const lineSchema = z.strictObject({ description: text(200), hsn, itemId: ref.nullable().default(null), unit: text(12), qty, rate: money, discount: percent.default(0), tax: percent });
 const docSchema = z.strictObject({
-  partyId: ref, date, validUntil: z.union([date, z.literal("")]).default(""), dueDate: z.union([date, z.literal("")]).default(""), expectedDate: z.union([date, z.literal("")]).default(""),
+  partyId: ref, dealId: ref.default(""), date, validUntil: z.union([date, z.literal("")]).default(""), dueDate: z.union([date, z.literal("")]).default(""), expectedDate: z.union([date, z.literal("")]).default(""),
   placeOfSupply: stateCode.optional(), terms: opt(1000), lines: z.array(lineSchema).min(1, "Add at least one line").max(100),
 });
 
@@ -46,6 +46,10 @@ async function prepare(c: Ctx, k: Kind) {
   for (const l of b.lines) if (l.itemId && !(await items.get({ _id: l.itemId }))) throw new HttpError(422, "A line refers to an unknown stock item");
   for (const f of ["validUntil", "dueDate", "expectedDate"] as const)
     if (b[f] && b[f] < b.date) throw new HttpError(422, "Please check the highlighted fields", [{ field: f, message: "Cannot be before the document date" }]);
+  if (b.dealId) {
+    const deal = k.type === "purchase" ? null : await (await scoped(c, "deals")).get({ _id: b.dealId });
+    if (!deal || (deal.customerId && deal.customerId !== b.partyId)) throw new HttpError(422, "Please check the highlighted fields", [{ field: "dealId", message: "Not a deal of this customer" }]);
+  }
   const company = await companyOf(c);
   const pos = b.placeOfSupply ?? party.stateCode;
   // For purchases the supply is from the vendor to us.
@@ -89,6 +93,9 @@ for (const [slug, k] of Object.entries(TYPES)) {
     const data = await prepare(c, k);
     const number = k.type === "invoice" ? null : await nextNumber(c.tenantId, k.prefix, data.date);
     const d = await (await scoped(c, "documents")).insert({ ...newDoc(k, data), number });
+    // A quotation moves an early-stage deal forward and ties a lead to its customer.
+    if (k.type === "quotation" && data.dealId)
+      await (await scoped(c, "deals")).update({ _id: data.dealId, stage: { $in: ["new", "contacted"] } }, { stage: "quoted", customerId: data.partyId });
     await audit(c, `${k.type}.created`, k.type, d._id);
     return present(d);
   });
@@ -116,6 +123,7 @@ for (const [slug, k] of Object.entries(TYPES)) {
     if (!TRANSITIONS[k.type][d.status]?.includes(status)) throw new HttpError(409, `Cannot change from ${d.status} to ${status}`);
     const out = await (await scoped(c, "documents")).update({ _id: d._id, status: d.status }, { status });
     if (!out) throw new HttpError(409, "This record changed. Reload and try again.");
+    if (k.type === "quotation" && status === "accepted" && d.dealId) await (await scoped(c, "deals")).update({ _id: d.dealId }, { stage: "won" });
     await audit(c, `${k.type}.${status}`, k.type, d._id);
     return present(out);
   });
@@ -149,7 +157,7 @@ for (const [from, to] of [["quotations", "proformas"], ["quotations", "invoices"
       throw new HttpError(409, `A ${dst.label.toLowerCase()} was already made from this`);
     if (dst.type === "invoice" && src.type === "quotation" && (await s.get({ type: "proforma", sourceId: d._id, status: { $ne: "rejected" } })))
       throw new HttpError(409, "This quotation has a proforma invoice. Convert that instead.");
-    const copy = Object.fromEntries(["partyId", "partyName", "placeOfSupply", "terms", "lines", "lineCount", "subtotalPaise", "taxPaise", "cgstPaise", "sgstPaise", "igstPaise", "totalPaise"].map((f) => [f, d[f]]));
+    const copy = Object.fromEntries(["partyId", "partyName", "dealId", "placeOfSupply", "terms", "lines", "lineCount", "subtotalPaise", "taxPaise", "cgstPaise", "sgstPaise", "igstPaise", "totalPaise"].map((f) => [f, d[f]]));
     const today = todayIST();
     const number = dst.type === "invoice" ? null : await nextNumber(c.tenantId, dst.prefix, today);
     const out = await s.insert({ ...newDoc(dst, copy), number, date: today, dueDate: "", validUntil: "", expectedDate: "", sourceId: d._id, sourceNumber: d.number });
@@ -164,6 +172,8 @@ route("POST", "invoices/:id/issue", "sales:write", async (c) => {
   const d = await invoice(c);
   if (d.status !== "draft") throw new HttpError(409, "Already issued");
   if (d.totalPaise <= 0) throw new HttpError(409, "An invoice with a zero total cannot be issued");
+  const noHsn = d.lines.filter((l: Doc) => !l.hsn).map((l: Doc) => l.description);
+  if (noHsn.length) throw new HttpError(409, `Add an HSN/SAC code before issuing: ${noHsn.join(", ")}`);
   const company = await companyOf(c);
   const party = await (await scoped(c, "customers")).must(d.partyId, {}, "Customer");
   const out = await inTransaction(async (session) => {
@@ -181,8 +191,8 @@ route("POST", "invoices/:id/issue", "sales:write", async (c) => {
 route("POST", "invoices/:id/cancel", "sales:write", async (c) => {
   const { reason } = await body(c, z.strictObject({ reason: text(300) }));
   const d = await invoice(c);
-  const out = await (await scoped(c, "documents")).update({ _id: d._id, status: "issued", paidPaise: 0 }, { status: "cancelled", cancelReason: reason, active: false });
-  if (!out) throw new HttpError(409, "Only an issued invoice with no payments can be cancelled");
+  const out = await (await scoped(c, "documents")).update({ _id: d._id, status: "issued", paidPaise: 0, "lines.dispatchedMilli": { $exists: false } }, { status: "cancelled", cancelReason: reason, active: false });
+  if (!out) throw new HttpError(409, "Only an issued invoice with no payments and no dispatched goods can be cancelled");
   await audit(c, "invoice.cancelled", "invoice", d._id, { reason });
   return present(out);
 });
@@ -247,13 +257,37 @@ route("POST", "purchase-orders/:id/receive", "purchase:write", async (c) => {
       const got = (l.receivedMilli ?? 0) + toMilli(r.qty);
       if (got > l.qtyMilli) throw new HttpError(422, `Cannot receive more than ordered for ${l.description}`);
       l.receivedMilli = got;
-      if (l.itemId) await moveStock(c, session, { itemId: l.itemId, warehouseId: b.warehouseId, deltaMilli: toMilli(r.qty), kind: "in", note: `Received against ${po.number}` });
+      if (l.itemId) await moveStock(c, session, { itemId: l.itemId, warehouseId: b.warehouseId, deltaMilli: toMilli(r.qty), kind: "in", note: "Goods received", sourceType: "purchase", sourceId: po._id, sourceNumber: po.number });
     }
     const done = lines.every((l: Doc) => (l.receivedMilli ?? 0) === l.qtyMilli);
     return s.update({ _id: po._id }, { lines, status: done ? "received" : "partial" });
   });
   await audit(c, "purchase.received", "purchase", c.params.id);
   return present(out!);
+});
+
+// Goods leave in trips, so stock drops on dispatch, not when the invoice is issued.
+route("POST", "invoices/:id/dispatch", "stock:write", async (c) => {
+  const b = await body(c, z.strictObject({ warehouseId: ref, vehicle: opt(40), lines: z.array(z.strictObject({ index: z.number().int().min(0), qty })).min(1) }));
+  if (new Set(b.lines.map((l) => l.index)).size !== b.lines.length) throw new HttpError(422, "Each line can appear once");
+  if (!(await (await scoped(c, "warehouses")).get({ _id: b.warehouseId }))) throw new HttpError(422, "Warehouse not found");
+  await inTransaction(async (session) => {
+    const s = await scoped(c, "documents", session);
+    const inv = await s.must(c.params.id, { type: "invoice" }, "Invoice");
+    if (!["issued", "partial", "paid"].includes(inv.status)) throw new HttpError(409, "Issue the invoice before dispatching goods");
+    const lines = inv.lines.map((l: Doc) => ({ ...l }));
+    for (const r of b.lines) {
+      const l = lines[r.index];
+      if (!l?.itemId) throw new HttpError(422, "Only stock item lines can be dispatched");
+      const sent = (l.dispatchedMilli ?? 0) + toMilli(r.qty);
+      if (sent > l.qtyMilli) throw new HttpError(422, `Cannot dispatch more than invoiced for ${l.description}`);
+      l.dispatchedMilli = sent;
+      await moveStock(c, session, { itemId: l.itemId, warehouseId: b.warehouseId, deltaMilli: -toMilli(r.qty), kind: "out", note: b.vehicle ? `Vehicle ${b.vehicle}` : "Goods dispatched", sourceType: "invoice", sourceId: inv._id, sourceNumber: inv.number });
+    }
+    await s.update({ _id: inv._id }, { lines });
+  });
+  await audit(c, "invoice.dispatched", "invoice", c.params.id);
+  return present(await invoice(c));
 });
 
 export { id };

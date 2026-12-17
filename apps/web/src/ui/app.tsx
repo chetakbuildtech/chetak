@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, ApiError, Me, MeContext, label, initials } from "./lib";
 import { Err, Input, Loading } from "./components";
-import { ResourcePage, CustomerProfile, Pipeline } from "./crm";
+import { ResourcePage, CustomerProfile, Pipeline, RecordPage } from "./crm";
 import { DocList, DocPage, KINDS } from "./docs";
 import { Dashboard, Transactions, Users, Roles, Company, Audit, Platform, Security } from "./admin";
 
@@ -47,6 +47,7 @@ function Screen({ parts }: { parts: string[] }) {
   const [a = "", b] = parts;
   if (KINDS[a]) return b ? <DocPage key={`${a}/${b}`} slug={a} id={b} /> : <DocList key={a} slug={a} />;
   if (a === "customers" && b) return <CustomerProfile key={b} id={b} />;
+  if (b && (a === "vendors" || a === "items" || a === "warehouses")) return <RecordPage key={`${a}/${b}`} name={a} id={b} />;
   if (["customers", "followups", "vendors", "warehouses", "items"].includes(a)) return <ResourcePage key={a} name={a} />;
   const pages: Record<string, React.ReactNode> = { "": <Dashboard />, pipeline: <Pipeline />, transactions: <Transactions />, users: <Users />, roles: <Roles />, company: <Company />, audit: <Audit />, platform: <Platform />, security: <Security /> };
   return pages[a] ?? <div className="empty">Page not found. <Link href="/">Go to the start</Link></div>;

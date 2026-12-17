@@ -26,12 +26,12 @@ route("GET", "platform/tenants", "platform:manage", async () => {
 });
 
 route("POST", "platform/tenants", "platform:manage", async (c) => {
-  const b = await body(c, z.strictObject({ name: text(), stateCode, gstin, adminName: text(), adminEmail: emailReq, adminPassword: password }));
+  const b = await body(c, z.strictObject({ name: text(), stateCode, gstin, address: opt(300), adminName: text(), adminEmail: emailReq, adminPassword: password }));
   const tenantId = id(), adminId = id(), now = new Date();
   const passwordHash = await hashPassword(b.adminPassword);
   const d = await db();
   await inTransaction(async (session) => {
-    await d.collection<Doc>("tenants").insertOne({ _id: tenantId, name: b.name, stateCode: b.stateCode, gstin: b.gstin, address: "", phone: "", email: "", terms: "Payment due within 30 days.", status: "active", createdAt: now }, { session });
+    await d.collection<Doc>("tenants").insertOne({ _id: tenantId, name: b.name, stateCode: b.stateCode, gstin: b.gstin, address: b.address, phone: "", email: "", terms: "Payment due within 30 days.", status: "active", createdAt: now }, { session });
     await d.collection<Doc>("users").insertOne({ _id: adminId, tenantId, email: b.adminEmail, name: b.adminName, role: "SUPER_ADMIN", active: true, passwordHash, createdAt: now }, { session });
   });
   await audit({ ...c, tenantId }, "tenant.created", "tenant", tenantId);
@@ -147,6 +147,8 @@ route("DELETE", "users/:id", "users:write", async (c) => {
   const u = await s.must(c.params.id, {}, "User");
   if (u._id === c.user._id) throw new HttpError(409, "You cannot delete yourself");
   await keepAnAdmin(c, u);
+  for (const col of ["deals", "followups"])
+    if (await (await scoped(c, col)).get({ ownerId: u._id })) throw new HttpError(409, "This user owns deals or follow-ups. Reassign them, or deactivate the user instead.");
   await s.remove({ _id: u._id });
   await (await db()).collection<Doc>("sessions").updateMany({ userId: u._id }, { $set: { revoked: true } });
   await audit(c, "user.deleted", "user", u._id, { email: u.email });

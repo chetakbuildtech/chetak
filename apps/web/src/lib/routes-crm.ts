@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Filter } from "mongodb";
 import { route, body, audit, scoped, pageArgs, searchRegex, Ctx, Doc } from "./api";
 import { HttpError } from "./core";
-import { text, opt, email, phone, gstin, stateCode, date, money, ref, percent } from "./fields";
+import { text, opt, email, phone, gstin, stateCode, date, money, ref, percent, hsn } from "./fields";
 
 export const STAGES = ["new", "contacted", "quoted", "negotiation", "won", "lost"] as const;
 
@@ -13,6 +13,10 @@ interface Resource {
   refs?: Record<string, string>;
   /** [collection, field] pairs that block deletion */
   usedBy?: [string, string][];
+  /** rules that depend on more than one record; existingId is set on update */
+  check?: (c: Ctx, data: Record<string, unknown>, existingId?: string) => Promise<void>;
+  /** extra related data for a single record */
+  detail?: (c: Ctx, row: Doc) => Promise<Record<string, unknown>>;
   prepare?: (data: Record<string, unknown>) => Record<string, unknown>;
   decorate?: (c: Ctx, rows: Doc[]) => Promise<unknown[]>;
 }
@@ -32,7 +36,7 @@ const contact = z.strictObject({ name: text(), role: opt(), phone, email, primar
 const resources: Resource[] = [
   {
     name: "customers", label: "Customer", perm: "crm:read", write: "crm:write",
-    schema: z.strictObject({ name: text(), email, phone, gstin, city: opt(), stateCode, address: opt(300), tags: z.array(text(30)).max(10).default([]), contacts: z.array(contact).max(20).default([]) }),
+    schema: z.strictObject({ name: text(), email, phone, gstin, legalName: opt(), gstRegisteredOn: z.union([z.literal(""), date]).default(""), gstStatus: opt(30), city: opt(), stateCode, address: opt(300), tags: z.array(text(30)).max(10).default([]), contacts: z.array(contact).max(20).default([]) }),
     search: ["name", "gstin", "email", "city"], sort: ["name", "city"], filters: ["city"],
     usedBy: [["deals", "customerId"], ["followups", "customerId"], ["documents", "partyId"]],
     decorate: async (c, rows) => {
@@ -50,30 +54,56 @@ const resources: Resource[] = [
     schema: z.strictObject({ title: text(), customerId: ref.default(""), leadName: opt(), value: money, stage: z.enum(STAGES), ownerId: ref.default(""), notes: opt(1000) }),
     search: ["title", "leadName"], sort: ["title", "valuePaise", "stage"], filters: ["stage", "customerId", "ownerId"],
     refs: { customerId: "customers", ownerId: "users" },
+    usedBy: [["followups", "dealId"], ["documents", "dealId"]],
+    check: async (c, d, existingId) => {
+      if (!existingId) return;
+      const linked = await (await scoped(c, "documents")).get({ dealId: existingId });
+      if (linked && linked.partyId !== d.customerId) throw new HttpError(409, "This deal has documents, so its customer cannot change");
+    },
     prepare: ({ value, ...d }) => ({ ...d, valuePaise: Math.round((value as number) * 100) }),
     decorate: withNames([["customerId", "customers", "customerName"], ["ownerId", "users", "ownerName"]]),
   },
   {
     name: "followups", label: "Follow-up", perm: "crm:read", write: "crm:write",
-    schema: z.strictObject({ type: z.enum(["call", "email", "site_visit", "meeting"]), note: text(500), customerId: ref.default(""), dueDate: date, dueTime: z.string().regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/).default(""), ownerId: ref.default(""), done: z.boolean().default(false) }),
-    search: ["note"], sort: ["dueDate", "type"], filters: ["type", "ownerId", "customerId", "done"],
-    refs: { customerId: "customers", ownerId: "users" },
-    decorate: withNames([["customerId", "customers", "customerName"], ["ownerId", "users", "ownerName"]]),
+    schema: z.strictObject({ type: z.enum(["call", "email", "site_visit", "meeting"]), note: text(500), customerId: ref.default(""), dealId: ref.default(""), dueDate: date, dueTime: z.string().regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/).default(""), ownerId: ref.default(""), done: z.boolean().default(false) }),
+    search: ["note"], sort: ["dueDate", "type"], filters: ["type", "ownerId", "customerId", "dealId", "done"],
+    refs: { customerId: "customers", dealId: "deals", ownerId: "users" },
+    check: async (c, d) => {
+      if (!d.dealId) return;
+      const deal = await (await scoped(c, "deals")).must(d.dealId as string, {}, "Deal");
+      if (deal.customerId && d.customerId && deal.customerId !== d.customerId) throw new HttpError(422, "Please check the highlighted fields", [{ field: "dealId", message: "This deal belongs to another customer" }]);
+      d.customerId ||= deal.customerId;
+    },
+    decorate: async (c, rows) => {
+      const out = await withNames([["customerId", "customers", "customerName"], ["ownerId", "users", "ownerName"]])(c, rows);
+      const deals = await (await scoped(c, "deals")).find({ _id: { $in: rows.map((r) => r.dealId).filter(Boolean) } }).toArray();
+      return out.map((r: any) => ({ ...r, dealTitle: deals.find((d) => d._id === r.dealId)?.title ?? "" }));
+    },
   },
   {
     name: "vendors", label: "Vendor", perm: "purchase:read", write: "purchase:write",
-    schema: z.strictObject({ name: text(), email, phone, gstin, city: opt(), stateCode, address: opt(300) }),
+    schema: z.strictObject({ name: text(), email, phone, gstin, legalName: opt(), gstRegisteredOn: z.union([z.literal(""), date]).default(""), gstStatus: opt(30), city: opt(), stateCode, address: opt(300) }),
     search: ["name", "gstin", "city"], sort: ["name", "city"], filters: ["city"], usedBy: [["documents", "partyId"]],
   },
   {
     name: "warehouses", label: "Warehouse", perm: "stock:read", write: "stock:write",
     schema: z.strictObject({ name: text(), city: opt(), address: opt(300) }),
     search: ["name", "city"], sort: ["name"], filters: [], usedBy: [["stockmoves", "warehouseId"], ["stockmoves", "toWarehouseId"]],
+    detail: async (c, row) => {
+      const bal = await (await scoped(c, "balances")).find({ warehouseId: row._id, qtyMilli: { $gt: 0 } }).toArray();
+      const items = await (await scoped(c, "items")).find({ _id: { $in: bal.map((b) => b.itemId) } }).toArray();
+      return { stock: bal.map((b) => { const i = items.find((x) => x._id === b.itemId); return { id: b.itemId, name: i?.name ?? "", unit: i?.unit ?? "", qty: b.qtyMilli / 1000 }; }) };
+    },
   },
   {
     name: "items", label: "Stock item", perm: "stock:read", write: "stock:write",
-    schema: z.strictObject({ name: text(), sku: text(40), unit: text(12), rate: money, taxRate: percent, reorderLevel: z.number().min(0).max(1e7).default(0) }),
+    schema: z.strictObject({ name: text(), sku: text(40), hsn, unit: text(12), rate: money, taxRate: percent, reorderLevel: z.number().min(0).max(1e7).default(0) }),
     search: ["name", "sku"], sort: ["name", "sku"], filters: [], usedBy: [["stockmoves", "itemId"], ["documents", "lines.itemId"]],
+    detail: async (c, row) => {
+      const bal = await (await scoped(c, "balances")).find({ itemId: row._id, qtyMilli: { $gt: 0 } }).toArray();
+      const wh = await names(c, "warehouses", bal.map((b) => b.warehouseId));
+      return { stock: bal.map((b) => ({ id: b.warehouseId, name: wh.get(b.warehouseId) ?? "", unit: row.unit, qty: b.qtyMilli / 1000 })) };
+    },
     decorate: async (c, rows) => {
       const bal = await (await scoped(c, "balances")).find({ itemId: { $in: rows.map((r) => r._id) } }).toArray();
       return rows.map((r) => {
@@ -110,11 +140,16 @@ for (const r of resources) {
     return { items: await out(c, rows), total: await s.count(filter), page: p.page, limit: p.limit };
   });
 
-  route("GET", `${r.name}/:id`, r.perm, async (c) => (await out(c, [await (await scoped(c, r.name)).must(c.params.id, {}, r.label)]))[0]);
+  route("GET", `${r.name}/:id`, r.perm, async (c) => {
+    const row = await (await scoped(c, r.name)).must(c.params.id, {}, r.label);
+    const [shown] = (await out(c, [row])) as Doc[];
+    return r.detail ? { ...shown, ...(await r.detail(c, row)) } : shown;
+  });
 
-  const parse = async (c: Ctx) => {
+  const parse = async (c: Ctx, existingId?: string) => {
     const data = (await body(c, r.schema as z.ZodType<Record<string, unknown>>));
     await checkRefs(c, r, data);
+    await r.check?.(c, data, existingId);
     return r.prepare ? r.prepare(data) : data;
   };
 
@@ -127,7 +162,7 @@ for (const r of resources) {
   route("PUT", `${r.name}/:id`, r.write, async (c) => {
     const s = await scoped(c, r.name);
     await s.must(c.params.id, {}, r.label);
-    const d = await s.update({ _id: c.params.id }, await parse(c));
+    const d = await s.update({ _id: c.params.id }, await parse(c, c.params.id));
     await audit(c, `${r.name}.updated`, r.name, c.params.id);
     return d;
   });

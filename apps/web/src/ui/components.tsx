@@ -9,6 +9,8 @@ export interface Field {
   /** load options from this API list */
   from?: string;
   required?: boolean; hint?: string;
+  /** adds a button that fills other fields from this one */
+  fill?: (values: Row) => Promise<{ values: Row; note: string }>;
 }
 
 export function PageHead({ eyebrow, title, children }: { eyebrow?: string; title: string; children?: React.ReactNode }) {
@@ -19,7 +21,7 @@ export const Loading = () => <div aria-label="Loading">{[0, 1, 2].map((i) => <di
 
 export function Input({ f, value, onChange, error }: { f: Field; value: any; onChange: (v: any) => void; error?: string }) {
   const remote = useLoad<{ items: Row[] }>(f.from ? `${f.from}${f.from.includes("?") ? "&" : "?"}limit=100&sort=name` : null);
-  const options = f.from ? (remote.data?.items ?? []).map((r): [string, string] => [r._id ?? r.id, r.name]) : f.options;
+  const options = f.from ? (remote.data?.items ?? []).map((r): [string, string] => [r._id ?? r.id, r.name ?? r.title]) : f.options;
   const common = { id: `f-${f.name}`, value: value ?? "", required: f.required, onChange: (e: any) => onChange(e.target.value) };
   return (
     <div className="field">
@@ -60,6 +62,16 @@ export function FormModal({ title, fields, initial, onClose, onSubmit, submit = 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  async function fillFrom(f: Field) {
+    setBusy(true); setError(""); setNote("");
+    try {
+      const out = await f.fill!(v);
+      // only fields this form has, so nothing unexpected is submitted
+      setV((o) => ({ ...o, ...Object.fromEntries(Object.entries(out.values).filter(([k]) => fields.some((x) => x.name === k))) }));
+      setNote(out.note);
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setError(""); setErrors({});
@@ -81,7 +93,10 @@ export function FormModal({ title, fields, initial, onClose, onSubmit, submit = 
       <form onSubmit={save} noValidate>
         <div className="modal-body">
           <Err m={error} />
-          {fields.map((f) => <Input key={f.name} f={f} value={v[f.name]} error={errors[f.name]} onChange={(x) => setV((o) => ({ ...o, [f.name]: x }))} />)}
+          {fields.map((f) => <div key={f.name}>
+            <Input f={f} value={v[f.name]} error={errors[f.name]} onChange={(x) => setV((o) => ({ ...o, [f.name]: x }))} />
+            {f.fill && <div style={{ margin: "-6px 0 14px" }}><button type="button" className="btn-secondary" disabled={busy || !v[f.name]} onClick={() => fillFrom(f)}>Fetch GST details</button>{note && <div className="field-hint" role="status">{note}</div>}</div>}
+          </div>)}
         </div>
         <div className="modal-foot"><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-accent-sm" disabled={busy}>{busy ? "Saving…" : submit}</button></div>
       </form>
@@ -123,7 +138,7 @@ export function List({ path, columns, filters = [], search, onRow, actions, vers
   const [f, setF] = useState<Record<string, string>>({});
   useEffect(() => { const t = setTimeout(() => { setTerm(q); setPage(1); }, 250); return () => clearTimeout(t); }, [q]);
   const params = new URLSearchParams({ page: String(page), sort, ...(term ? { q: term } : {}), ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)) });
-  const { data, error } = useLoad<{ items: Row[]; total: number; limit: number }>(`${path}?${params}&v=${version}`);
+  const { data, error } = useLoad<{ items: Row[]; total: number; limit: number }>(`${path}${path.includes("?") ? "&" : "?"}${params}&v=${version}`);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
   return (
     <>
