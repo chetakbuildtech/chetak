@@ -8,10 +8,11 @@ import { SAMPLE_BRANDS, SAMPLE_GUIDES, SAMPLE_PAGES, SAMPLE_PRODUCTS, sampleCont
 
 const db = async () => (await mongo()).db;
 const url = z.union([z.literal(""), z.url("Use a full web address starting with https://").refine((u) => /^https?:\/\//.test(u), "Use http or https")]).default("");
+const hex = z.string().trim().regex(/^(#[0-9a-fA-F]{6})?$/, "Use a colour like #D4AF37").default("");
 const pair = z.strictObject({ title: text(80), text: opt(400) });
 const contentSchema = z.strictObject({
   published: z.boolean(),
-  brand: z.strictObject({ tagline: opt(100), since: opt(4), phone, phone2: phone, email, whatsapp: z.string().trim().regex(/^$|^[0-9]{10,14}$/, "Digits only, with country code, for example 919876543210").default(""), address: opt(300), hours: opt(100), facebook: url, instagram: url, linkedin: url, youtube: url }),
+  brand: z.strictObject({ color: hex, color2: hex, dark: hex, tagline: opt(100), since: opt(4), phone, phone2: phone, email, whatsapp: z.string().trim().regex(/^$|^[0-9]{10,14}$/, "Digits only, with country code, for example 919876543210").default(""), address: opt(300), hours: opt(100), facebook: url, instagram: url, linkedin: url, youtube: url }),
   hero: z.strictObject({ eyebrow: opt(80), title: text(120), text: opt(400), primaryLabel: opt(30), secondaryLabel: opt(30) }),
   stats: z.array(z.strictObject({ value: text(20), label: text(60) })).max(8),
   solutions: z.array(pair).max(8), why: z.array(pair).max(8), sectors: z.array(pair).max(12),

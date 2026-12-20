@@ -131,6 +131,13 @@ export function Website() {
             {t(["hero", "text"], "Intro text", { area: true })}
             {t(["hero", "primaryLabel"], "Main button label")}
             {t(["hero", "secondaryLabel"], "Second button label")}
+            <div className="field"><label>Website colours</label><div className="field-hint">Match your logo. Leave as is for the default gold and navy.</div>
+              {([["color", "Main colour", "#D4AF37"], ["color2", "Second colour", "#FF6B35"], ["dark", "Dark colour (headings, footer)", "#2C2C54"]] as const).map(([k, l, d]) => (
+                <label key={k} style={{ display: "flex", alignItems: "center", gap: 10, margin: "6px 0", fontWeight: 400 }}>
+                  <input type="color" aria-label={l} value={v.brand[k] || d} onChange={(e) => up(["brand", k], e.target.value)} style={{ width: 48, height: 36, padding: 0 }} /> {l}
+                  {v.brand[k] && <button type="button" className="icon-btn" onClick={() => up(["brand", k], "")}>Reset</button>}
+                </label>))}
+            </div>
             <Picture kind="hero" has={!!data?.images?.hero} label="Home page picture: PNG or JPEG (resized for you)" bump={() => { setPics((x) => x + 1); reload(); }} version={pics} />
           </>}
           {tab === "Home page" && <>

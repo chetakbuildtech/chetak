@@ -6,7 +6,7 @@ import type { Doc } from "./api";
 export interface Pair { title: string; text: string }
 export interface SiteContent {
   published: boolean;
-  brand: { tagline: string; since: string; phone: string; phone2: string; email: string; whatsapp: string; address: string; hours: string; facebook: string; instagram: string; linkedin: string; youtube: string };
+  brand: { color: string; color2: string; dark: string; tagline: string; since: string; phone: string; phone2: string; email: string; whatsapp: string; address: string; hours: string; facebook: string; instagram: string; linkedin: string; youtube: string };
   hero: { eyebrow: string; title: string; text: string; primaryLabel: string; secondaryLabel: string };
   stats: { value: string; label: string }[];
   solutions: Pair[]; why: Pair[]; sectors: Pair[]; clients: string[];
@@ -20,7 +20,7 @@ export function sampleContent(company: { name?: string; phone?: string; email?: 
   const name = company.name || "Our company";
   return {
     published: false,
-    brand: { tagline: "Construction chemicals and building materials", since: "", phone: company.phone ?? "", phone2: "", email: company.email ?? "", whatsapp: "", address: company.address ?? "", hours: "Mon to Sat, 9:30 am to 6:30 pm", facebook: "", instagram: "", linkedin: "", youtube: "" },
+    brand: { color: "", color2: "", dark: "", tagline: "Construction chemicals and building materials", since: "", phone: company.phone ?? "", phone2: "", email: company.email ?? "", whatsapp: "", address: company.address ?? "", hours: "Mon to Sat, 9:30 am to 6:30 pm", facebook: "", instagram: "", linkedin: "", youtube: "" },
     hero: { eyebrow: "Construction chemicals and building materials", title: "Reliable materials for strong, lasting construction", text: `${name} supplies waterproofing, repair, flooring, grouting and sealing products from trusted manufacturers, with technical guidance and dependable dispatch for projects of every size.`, primaryLabel: "Request a quote", secondaryLabel: "Browse products" },
     stats: [{ value: "10+", label: "Years of experience" }, { value: "500+", label: "Projects supplied" }, { value: "12", label: "Brands stocked" }, { value: "Pan-Rajasthan", label: "Delivery coverage" }],
     solutions: [

@@ -48,7 +48,8 @@ Company profile holds what is printed: logo, footer strip of brand logos, taglin
 
 Each company can publish a marketing website from **Website** in the sidebar: home, about, products, solutions, resources (guides), contact, request a quote, and extra pages. Text, products, brands, guides, pictures and contact details are all edited in the admin; "Add sample products and guides" fills empty lists with starter wording to replace with your own.
 
-- The site is at `/site` on your app domain. To show it at the root of its own domain, add the domain in Vercel and set `SITE_HOSTS=www.example.com,example.com`.
+- The website is the front door of your domain: `/`, `/about`, `/products` and so on. The sign-in stays at `/login`, and people who are already signed in still land on their dashboard at `/`. The same pages are also under `/site`. Until you publish, `/` sends visitors to the sign-in. Set `SITE_AT_ROOT=false` to keep the site only under `/site`, or `SITE_HOSTS=www.example.com` to give the website a separate domain where every page is the website.
+- **Website colours** (main, second and dark) can be changed on the Basics tab to match your logo.
 - With several companies, set `SITE_TENANT_ID` to the company id whose site should be public; otherwise the first company that has published is used.
 - Quote requests and contact messages arrive in **Enquiries** and also create a lead (stage New) and a call follow-up due that day.
 - Page text accepts blank lines for paragraphs, `## ` for headings and `- ` for bullets. Raw HTML is never rendered.

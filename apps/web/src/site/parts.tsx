@@ -1,11 +1,13 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { loadSite, siteBase } from "../lib/site";
 
 export async function need() {
   const s = await loadSite();
-  if (!s) notFound();
-  return { ...s, base: await siteBase() };
+  const base = await siteBase();
+  // on the domain root an unpublished site should send people to the sign-in, not a dead end
+  if (!s) { if (base === "") redirect("/login"); notFound(); }
+  return { ...s, base };
 }
 export type Site = Awaited<ReturnType<typeof need>>;
 

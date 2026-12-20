@@ -517,6 +517,8 @@ describe("public website", () => {
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
   test("nothing is shown until the company publishes", async () => {
     assert.equal((await page("/site")).status, 404);
+    const front = await fetch(`${BASE}/`, { redirect: "manual" });
+    assert.ok(front.status >= 300 && front.status < 400 && front.headers.get("location").endsWith("/login"), "front door goes to sign-in while unpublished");
     assert.equal((await call("public/image/hero")).status, 404);
     const s = await A.get("site");
     assert.equal(s.content.published, false);
@@ -537,6 +539,7 @@ describe("public website", () => {
     await A.put("site", { ...s.content, brand: { ...s.content.brand, facebook: "javascript:alert(1)" } }, 422);
     await A.put("site", { ...s.content, brand: { ...s.content.brand, whatsapp: "abc" } }, 422);
     await A.put("site", { ...s.content, extra: 1 }, 422);
+    await A.put("site", { ...s.content, brand: { ...s.content.brand, color: "red;}</style>" } }, 422);
   });
   test("publish with sample content and every page loads", async () => {
     const s = await A.get("site");
@@ -549,6 +552,15 @@ describe("public website", () => {
       assert.equal(r.status, 200, p);
       assert.ok(r.text.includes("Renamed Ltd"), p);
     }
+    const root = await page("/");
+    assert.equal(root.status, 200); assert.ok(root.text.includes('href="/about"'), "front door shows the website with root links");
+    assert.equal((await page("/about")).status, 200);
+    assert.equal((await page("/products")).status, 200);
+    assert.ok(!(await page("/customers")).text.includes("sx-header"), "app pages are not taken over");
+    const signedIn = await page("/", { cookie: "csrf=x" });
+    assert.ok(!signedIn.text.includes("sx-header"), "signed-in people still get the app at /");
+    await A.put("site", { ...(await A.get("site")).content, brand: { ...s.content.brand, color: "#123456", color2: "#654321", phone: "9876543210", email: "hello@a.test", whatsapp: "919876543210" }, published: true });
+    assert.ok((await page("/site")).text.includes("--gold:#123456"), "brand colour applied");
     const home = await page("/site");
     assert.ok(home.text.includes(s.content.hero.title.replace(/&/g, "&amp;")));
     assert.ok(home.text.includes("919876543210"), "whatsapp link");
@@ -556,7 +568,7 @@ describe("public website", () => {
     const first = products.items[0];
     assert.ok((await page(`/site/products/${first.slug}`)).text.includes(first.name));
     assert.equal((await page("/site/products/no-such-thing")).status, 404);
-    assert.ok((await page("/sitemap.xml")).text.includes(`/site/products/${first.slug}`));
+    assert.ok((await page("/sitemap.xml")).text.includes(`/products/${first.slug}`));
     assert.ok((await page("/robots.txt")).text.includes("sitemap"));
   });
   test("admin edits show on the site; hidden items disappear", async () => {
