@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { need, Crumbs, Rich, CtaBand } from "@/src/site/parts";
 import { mongo } from "@/src/lib/core";
 import type { Doc } from "@/src/lib/api";
+import { Reveal, Stagger, StaggerItem, SplitHeading, Magnetic } from "@/src/site/motion";
 const find = async (tenantId: string, slug: string) => (await mongo()).db.collection<Doc>("webguides").findOne({ tenantId, slug, published: true });
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const s = await need(); const g = await find(s.tenant._id as string, (await params).slug);

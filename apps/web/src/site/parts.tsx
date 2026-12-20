@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { loadSite, siteBase } from "../lib/site";
+import { Reveal, SplitHeading, Magnetic } from "./motion";
 
 export async function need() {
   const s = await loadSite();
@@ -99,7 +100,7 @@ export function Footer({ s }: { s: Site }) {
 }
 
 export function Hero({ eyebrow, title, text }: { eyebrow?: string; title: string; text?: string }) {
-  return <section className="sx-pagehead"><div className="sx-wrap">{eyebrow && <div className="sx-eyebrow">{eyebrow}</div>}<h1>{title}</h1>{text && <p>{text}</p>}</div></section>;
+  return <section className="sx-pagehead"><div className="sx-wrap">{eyebrow && <div className="sx-eyebrow">{eyebrow}</div>}<SplitHeading as="h1" text={title} immediate />{text && <Reveal y={16} delay={0.3}><p>{text}</p></Reveal>}</div></section>;
 }
 
 export function Crumbs({ base, items }: { base: string; items: [string, string][] }) {
@@ -107,5 +108,5 @@ export function Crumbs({ base, items }: { base: string; items: [string, string][
 }
 
 export const CtaBand = ({ s }: { s: Site }) => (
-  <section className="sx-cta"><div className="sx-wrap"><div><h2>{s.content.cta.title}</h2><p>{s.content.cta.text}</p></div><Link className="sx-btn sx-btn-light" href={`${s.base}/request-quote`}>Request a quote</Link></div></section>
+  <section className="sx-cta"><div className="sx-wrap"><Reveal><h2>{s.content.cta.title}</h2><p>{s.content.cta.text}</p></Reveal><Reveal delay={0.15}><Magnetic><Link className="sx-btn sx-btn-light" href={`${s.base}/request-quote`}>Request a quote</Link></Magnetic></Reveal></div></section>
 );

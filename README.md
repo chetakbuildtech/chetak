@@ -53,3 +53,5 @@ Each company can publish a marketing website from **Website** in the sidebar: ho
 - With several companies, set `SITE_TENANT_ID` to the company id whose site should be public; otherwise the first company that has published is used.
 - Quote requests and contact messages arrive in **Enquiries** and also create a lead (stage New) and a call follow-up due that day.
 - Page text accepts blank lines for paragraphs, `## ` for headings and `- ` for bullets. Raw HTML is never rendered.
+
+- The public website uses smooth scroll reveals, a masked heading reveal, counting numbers, hero parallax, magnetic buttons, a cursor ring on cards (mouse only), a page curtain between pages and a scroll progress line. All of it turns off for visitors who choose "reduce motion" in their device settings.
