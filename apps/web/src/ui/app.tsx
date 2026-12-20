@@ -32,6 +32,24 @@ function useTheme() {
 
 const ThemeButton = ({ dark, toggle }: { dark: boolean; toggle: () => void }) => <button type="button" className="round-btn" aria-label="Toggle theme" onClick={toggle}>{dark ? <Sun size={16} /> : <Moon size={16} />}</button>;
 
+/** Company logo from the public site settings. Shows the CK mark until it loads, or when none is set or the site is unpublished. */
+function BrandLogo({ wrap = "", fallback }: { wrap?: string; fallback?: React.ReactNode }) {
+  const [state, setState] = useState<"wait" | "ok" | "none">("wait");
+  const img = useRef<HTMLImageElement>(null);
+  useEffect(() => { const el = img.current; if (el?.complete) setState(el.naturalWidth > 0 ? "ok" : "none"); }, []);
+  return (
+    <>
+      {state !== "ok" && (fallback ?? null)}
+      {state !== "none" && (
+        <div className={wrap} style={state === "wait" ? { position: "absolute", opacity: 0, pointerEvents: "none" } : undefined}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img ref={img} className="logo-img" src="/api/v1/public/image/logo" alt="Chetak Buildtech" onLoad={() => setState("ok")} onError={() => setState("none")} />
+        </div>
+      )}
+    </>
+  );
+}
+
 function Login({ theme }: { theme: ReturnType<typeof useTheme> }) {
   const router = useRouter();
   const [v, setV] = useState({ email: "", password: "", code: "" });
@@ -60,7 +78,7 @@ function Login({ theme }: { theme: ReturnType<typeof useTheme> }) {
   return (
     <div className="signin">
       <div className="signin-hero">
-        <div className="brand"><div className="brand-mark">CK</div><div><b>Chetak</b><span>Stock, sales and CRM</span></div></div>
+        <BrandLogo wrap="signin-logo" fallback={<div className="brand"><div className="brand-mark">CK</div><div><b>Chetak</b><span>Stock, sales and CRM</span></div></div>} />
         <div>
           <h2>Manage your <em>business operations</em> with confidence.</h2>
           <p>Quotations, proforma and tax invoices, stock and follow-ups, all in one place.</p>
@@ -73,7 +91,8 @@ function Login({ theme }: { theme: ReturnType<typeof useTheme> }) {
       <div className="signin-side">
         <div className="signin-top"><ThemeButton {...theme} /></div>
         <form className="signin-form" onSubmit={submit} noValidate>
-          <h1>Welcome back</h1><p>Sign in to continue to Chetak.</p>
+          <BrandLogo wrap="signin-mobile-logo" />
+          <h1>Welcome back</h1><p>Sign in to continue to Chetak Buildtech.</p>
           <Err m={error} />
           <Input f={{ name: "email", label: "Email or username", autoComplete: "username" }} value={v.email} error={errors.email} onChange={(email) => setV({ ...v, email })} />
           <div className="password-field">

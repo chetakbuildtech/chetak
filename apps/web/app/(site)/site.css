@@ -236,3 +236,6 @@ a.sx-card:hover,.sx-card:hover{transform:translateY(-4px)}
 .sx-logoimg{height:44px;width:auto;max-width:56px;object-fit:contain;border-radius:8px}
 .sx-logoimg.wide{height:58px;max-width:230px;border-radius:0}
 .sx-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.sx-logo img.sx-logoimg{width:auto;height:44px;max-width:56px}
+.sx-logo img.sx-logoimg.wide{height:64px;max-width:260px;margin:-4px 0}
+@media(max-width:640px){.sx-logo img.sx-logoimg.wide{height:46px;max-width:170px}}

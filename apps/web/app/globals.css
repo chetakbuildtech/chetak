@@ -373,3 +373,13 @@
   @media (min-width:901px){ .li-table{ min-width:680px; } .li-table th, .li-table td{ padding-left:6px; padding-right:6px; } }
   @media (min-width:901px){ .li-table th:first-child{ width:26% !important; } .li-table td[data-label=HSN]{ min-width:92px; } .li-table input{ padding:0 6px; } }
   @media (min-width:901px){ .kanban-card .row-actions{ flex-wrap:nowrap; gap:4px; } .kanban-card .icon-btn{ padding:0 7px; } }
+  /* login redesign + logo */
+  .logo-img{ display:block; height:auto; max-width:100%; object-fit:contain; }
+  .signin-logo{ background:#fff; border-radius:20px; padding:18px 22px; box-shadow:0 20px 50px -20px rgba(0,0,0,.5); align-self:flex-start; }
+  .signin-logo .logo-img{ width:230px; }
+  .signin-mobile-logo{ display:none; margin-bottom:18px; } .signin-mobile-logo .logo-img{ width:200px; }
+  .signin-hero{ background:radial-gradient(circle at 100% 0,rgba(45,212,191,.28),transparent 45%),radial-gradient(circle at 0 100%,rgba(37,99,235,.35),transparent 50%),linear-gradient(135deg,#0B2545,#0d3a5c) !important; }
+  .signin-hero h2{ font-size:34px; }
+  .signin-side{ background:linear-gradient(180deg,var(--surface),color-mix(in srgb,var(--surface) 92%,#14A3A8)); }
+  .signin-form{ background:var(--surface); border:1px solid var(--line,rgba(11,37,69,.08)); border-radius:24px; padding:34px 30px; box-shadow:0 30px 60px -30px rgba(11,37,69,.35); }
+  @media (max-width:900px){ .signin-mobile-logo{ display:block; } .signin-form{ border:0; box-shadow:none; padding:20px; background:transparent; } }

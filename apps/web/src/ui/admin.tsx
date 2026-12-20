@@ -146,7 +146,18 @@ export function Company() {
     const body = Object.fromEntries(companyFields.map((f) => [f.name, f.name === "taxRates" ? String(v.taxRates).split(",").map((x) => Number(x.trim())) : v[f.name] ?? ""]));
     try { await api("company", "PATCH", body); setSaved("Saved"); reload(); dispatchEvent(new Event("chetak:company")); } catch (e) { setErrors(fieldErrors(e)); throw e; }
   });
-  const upload = (kind: "logo" | "footer", file?: File) => file && act.run(async () => {
+  const upload = (kind: "logo" | "footer", picked?: File) => picked && act.run(async () => {
+    let file: File = picked;
+    // big pictures are scaled down in the browser so any logo file can be chosen
+    if (file.size > 110_000) {
+      const bmp = await createImageBitmap(file);
+      const k = Math.min(1, 800 / bmp.width), cv = document.createElement("canvas");
+      cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+      const g = cv.getContext("2d")!; g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bmp, 0, 0, cv.width, cv.height);
+      const blob = await new Promise<Blob | null>((r) => cv.toBlob(r, "image/jpeg", 0.88));
+      if (!blob) throw new Error("This picture could not be read");
+      file = new File([blob], "logo.jpg", { type: "image/jpeg" });
+    }
     const bytes = new Uint8Array(await file.arrayBuffer());
     let bin = ""; for (const b of bytes) bin += String.fromCharCode(b);
     await api(`company/${kind}`, "POST", { data: btoa(bin) });
