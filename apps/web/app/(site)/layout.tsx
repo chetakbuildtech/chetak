@@ -12,7 +12,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 export async function generateMetadata(): Promise<Metadata> {
   const s = await loadSite();
   if (!s) return { title: "Not found", robots: { index: false } };
-  return { title: { default: s.content.seo.title || s.tenant.name, template: `%s | ${s.tenant.name}` }, description: s.content.seo.description, icons: s.hasLogo ? { icon: "/api/v1/public/image/logo" } : undefined };
+  return { title: { default: s.content.seo.title || s.tenant.name, template: `%s | ${s.tenant.name}` }, description: s.content.seo.description };
 }
 const hex = (v?: string) => (v && /^#[0-9a-fA-F]{6}$/.test(v) ? v : "");
 export default async function SiteRoot({ children }: { children: React.ReactNode }) {

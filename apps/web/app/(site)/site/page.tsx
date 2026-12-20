@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { need, CtaBand } from "@/src/site/parts";
+import { need, CtaBand, ProductCard, BrandCard, ActionCard } from "@/src/site/parts";
 import { pub } from "@/src/lib/site";
 import { HeroArt, ProductArt, SolutionIcon } from "@/src/site/art";
 import { HeroParallax, Magnetic, Reveal, SplitHeading, Stagger, StaggerItem, Counter } from "@/src/site/motion";
@@ -33,37 +33,33 @@ export default async function Home() {
       {c.solutions.length > 0 && (
         <section className="sx-sec"><div className="sx-wrap">
           <div className="sx-head"><SplitHeading text="Solutions for every stage of a project" /><Link href={`${s.base}/solutions`}>All solutions</Link></div>
-          <Stagger className="sx-grid">{c.solutions.map((x, i) => <StaggerItem key={x.title}><article className="sx-card"><SolutionIcon i={i} /><span className="sx-num">{String(i + 1).padStart(2, "0")}</span><h3>{x.title}</h3><p>{x.text}</p></article></StaggerItem>)}</Stagger>
+          <Stagger className="sx-grid">{c.solutions.map((x, i) => <StaggerItem key={x.title}><ActionCard title={x.title} text={x.text} icon={<SolutionIcon i={i} />} num={String(i + 1).padStart(2, "0")} href={`${s.base}/request-quote?topic=${encodeURIComponent(x.title)}`} /></StaggerItem>)}</Stagger>
         </div></section>
       )}
       {shown.length > 0 && (
         <section className="sx-sec sx-alt"><div className="sx-wrap">
           <div className="sx-head"><SplitHeading text="Products" /><Link href={`${s.base}/products`}>View all products</Link></div>
-          <Stagger className="sx-grid">{shown.map((p) => (
-            <StaggerItem key={p._id as string}><Link data-cursor="View" className="sx-card sx-prod" href={`${s.base}/products/${p.slug}`}>
-              {p.image ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={`/api/v1/public/product-image/${p._id}`} alt="" loading="lazy" /> : <ProductArt name={p.name} category={p.category} />}
-              {p.category && <span className="sx-tag">{p.category}</span>}<h3>{p.name}</h3><p>{p.summary}</p>
-            </Link></StaggerItem>))}</Stagger>
+          <Stagger className="sx-grid">{shown.map((p) => <StaggerItem key={p._id as string}><ProductCard p={p} base={s.base} /></StaggerItem>)}</Stagger>
         </div></section>
       )}
-      {brands.length > 0 && <section className="sx-sec"><div className="sx-wrap"><div className="sx-head"><SplitHeading text="Brands we supply" /></div><Stagger className="sx-brands" stagger={0.05}>{brands.map((b) => <StaggerItem key={b._id as string}><div className="sx-brand"><b>{b.name}</b>{b.summary && <span>{b.summary}</span>}</div></StaggerItem>)}</Stagger></div></section>}
+      {brands.length > 0 && <section className="sx-sec"><div className="sx-wrap"><div className="sx-head"><SplitHeading text="Brands we supply" /></div><Stagger className="sx-brands" stagger={0.05}>{brands.map((b) => <StaggerItem key={b._id as string}><BrandCard b={b} base={s.base} /></StaggerItem>)}</Stagger></div></section>}
       {c.why.length > 0 && (
         <section className="sx-sec sx-dark"><div className="sx-wrap">
           <div className="sx-head"><SplitHeading text="Why customers choose us" /></div>
-          <Stagger className="sx-grid">{c.why.map((x) => <StaggerItem key={x.title}><article className="sx-card"><h3>{x.title}</h3><p>{x.text}</p></article></StaggerItem>)}</Stagger>
+          <Stagger className="sx-grid">{c.why.map((x) => <StaggerItem key={x.title}><article className="sx-card sx-why"><span className="sx-check" aria-hidden="true">✓</span><h3>{x.title}</h3><p>{x.text}</p></article></StaggerItem>)}</Stagger>
         </div></section>
       )}
       {c.sectors.length > 0 && (
         <section className="sx-sec"><div className="sx-wrap">
           <div className="sx-head"><SplitHeading text="Sectors we serve" /></div>
-          <Stagger className="sx-grid sx-small">{c.sectors.map((x) => <StaggerItem key={x.title}><article className="sx-card"><h3>{x.title}</h3><p>{x.text}</p></article></StaggerItem>)}</Stagger>
+          <Stagger className="sx-grid sx-small">{c.sectors.map((x) => <StaggerItem key={x.title}><Link className="sx-card sx-tile" href={`${s.base}/request-quote?topic=${encodeURIComponent("Supply for " + x.title)}`}><h3>{x.title}</h3><p>{x.text}</p><span className="sx-more">Enquire <i aria-hidden="true">→</i></span></Link></StaggerItem>)}</Stagger>
         </div></section>
       )}
       {c.clients.length > 0 && <section className="sx-sec sx-alt"><div className="sx-wrap"><div className="sx-head"><SplitHeading text="Trusted by" /></div><Stagger className="sx-chips" stagger={0.04}>{c.clients.map((x) => <StaggerItem key={x}><span>{x}</span></StaggerItem>)}</Stagger></div></section>}
       {guides.length > 0 && (
         <section className="sx-sec"><div className="sx-wrap">
           <div className="sx-head"><SplitHeading text="Buying guides" /><Link href={`${s.base}/resources`}>All resources</Link></div>
-          <Stagger className="sx-grid">{guides.map((g) => <StaggerItem key={g._id as string}><Link data-cursor="Read" className="sx-card" href={`${s.base}/resources/${g.slug}`}><span className="sx-tag">{g.category}</span><h3>{g.title}</h3><p>{g.summary}</p></Link></StaggerItem>)}</Stagger>
+          <Stagger className="sx-grid">{guides.map((g) => <StaggerItem key={g._id as string}><Link data-cursor="Read" className="sx-card sx-guide" href={`${s.base}/resources/${g.slug}`}><span className="sx-tag">{g.category}</span><h3>{g.title}</h3><p>{g.summary}</p><span className="sx-more">Read guide <i aria-hidden="true">→</i></span></Link></StaggerItem>)}</Stagger>
         </div></section>
       )}
       <CtaBand s={s} />

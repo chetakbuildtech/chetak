@@ -15,7 +15,7 @@ export default async function Resources() {
         {guides.length === 0 && <p className="sx-empty">Nothing here yet.</p>}
         {cats.map((cat) => (
           <div key={cat} className="sx-block"><div className="sx-head"><SplitHeading text="{cat}" /></div>
-            <Stagger className="sx-grid">{guides.filter((g) => g.category === cat).map((g) => <StaggerItem key={g._id as string}><Link data-cursor="Read" className="sx-card" href={`${s.base}/resources/${g.slug}`}><h3>{g.title}</h3><p>{g.summary}</p></Link></StaggerItem>)}</Stagger></div>))}
+            <Stagger className="sx-grid">{guides.filter((g) => g.category === cat).map((g) => <StaggerItem key={g._id as string}><Link data-cursor="Read" className="sx-card sx-guide" href={`${s.base}/resources/${g.slug}`}><h3>{g.title}</h3><p>{g.summary}</p><span className="sx-more">Read guide <i aria-hidden="true">→</i></span></Link></StaggerItem>)}</Stagger></div>))}
       </div></section>
     </>
   );

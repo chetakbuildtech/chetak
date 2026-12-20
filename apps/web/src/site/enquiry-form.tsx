@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 
-export default function EnquiryForm({ kind }: { kind: "quote" | "contact" }) {
+export default function EnquiryForm({ kind, initial = "" }: { kind: "quote" | "contact"; initial?: string }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [err, setErr] = useState("");
@@ -28,7 +28,7 @@ export default function EnquiryForm({ kind }: { kind: "quote" | "contact" }) {
   const field = (name: string, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}, area = false) => (
     <div className="sx-field">
       <label htmlFor={`e-${name}`}>{label}</label>
-      {area ? <textarea id={`e-${name}`} name={name} rows={quote ? 6 : 5} maxLength={3000} required={props.required} placeholder={props.placeholder} />
+      {area ? <textarea id={`e-${name}`} name={name} defaultValue={name === "message" ? initial : undefined} rows={quote ? 6 : 5} maxLength={3000} required={props.required} placeholder={props.placeholder} />
         : <input id={`e-${name}`} name={name} maxLength={120} {...props} />}
       {fields[name] && <div className="sx-ferr">{fields[name]}</div>}
     </div>

@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { loadSite, siteBase } from "../lib/site";
 import { Reveal, SplitHeading, Magnetic } from "./motion";
+import { MobileMenu, ToTop } from "./menu";
+import Logo from "./logo";
+import { ProductArt } from "./art";
 
 export async function need() {
   const s = await loadSite();
@@ -49,20 +52,18 @@ export function Header({ s }: { s: Site }) {
       )}
       <div className="sx-wrap sx-bar">
         <Link href={base || "/"} className="sx-logo" aria-label={`${t.name} home`}>
-          {s.hasLogo ? /* eslint-disable-next-line @next/next/no-img-element */ <img src="/api/v1/public/image/logo" alt="" width={40} height={40} /> : <span className="sx-mark">{t.name.slice(0, 1)}</span>}
-          <span><b>{t.name}</b>{c.brand.tagline && <small>{c.brand.tagline}</small>}</span>
+          {s.hasLogo ? <Logo name={t.name} tagline={c.brand.tagline} /> : <><span className="sx-mark">{t.name.slice(0, 1)}</span><span><b>{t.name}</b>{c.brand.tagline && <small>{c.brand.tagline}</small>}</span></>}
         </Link>
         <nav className="sx-desk" aria-label="Main">
           {links.map(([h, l]) => <Link key={h || "home"} href={`${base}${h}` || "/"}>{l}</Link>)}
           <Link href={`${base}/request-quote`} className="sx-btn sx-nav-cta">Request a quote</Link>
         </nav>
-        <details className="sx-menu">
-          <summary aria-label="Menu"><span /><span /><span /></summary>
+        <MobileMenu>
           <nav aria-label="Mobile">
             {links.map(([h, l]) => <Link key={h || "home"} href={`${base}${h}` || "/"}>{l}</Link>)}
             <Link href={`${base}/request-quote`} className="sx-btn sx-nav-cta">Request a quote</Link>
           </nav>
-        </details>
+        </MobileMenu>
       </div>
     </header>
   );
@@ -94,7 +95,7 @@ export function Footer({ s }: { s: Site }) {
         {social.length > 0 && <div><h3>Follow</h3>{social.map(([l, u]) => <a key={l} href={u} rel="noopener noreferrer" target="_blank">{l}</a>)}</div>}
       </div>
       <div className="sx-wrap sx-copy">© {new Date().getFullYear()} {t.name}. All rights reserved.</div>
-      {c.brand.whatsapp && <a className="sx-wa" href={`https://wa.me/${c.brand.whatsapp}`} rel="noopener noreferrer" target="_blank" aria-label="Chat on WhatsApp">WhatsApp</a>}
+      <ToTop />{c.brand.whatsapp && <a className="sx-wa" href={`https://wa.me/${c.brand.whatsapp}`} rel="noopener noreferrer" target="_blank" aria-label="Chat on WhatsApp">WhatsApp</a>}
     </footer>
   );
 }
@@ -110,3 +111,39 @@ export function Crumbs({ base, items }: { base: string; items: [string, string][
 export const CtaBand = ({ s }: { s: Site }) => (
   <section className="sx-cta"><div className="sx-wrap"><Reveal><h2>{s.content.cta.title}</h2><p>{s.content.cta.text}</p></Reveal><Reveal delay={0.15}><Magnetic><Link className="sx-btn sx-btn-light" href={`${s.base}/request-quote`}>Request a quote</Link></Magnetic></Reveal></div></section>
 );
+
+type Doc = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+export function ProductCard({ p, base }: { p: Doc; base: string }) {
+  return (
+    <article className="sx-card sx-prod" data-cursor="View">
+      <div className="sx-prod-media">
+        {p.image ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={`/api/v1/public/product-image/${p._id}`} alt="" loading="lazy" /> : <ProductArt name={p.name} category={p.category} />}
+        {p.category && <span className="sx-tag sx-tag-float">{p.category}</span>}
+      </div>
+      <div className="sx-prod-body">
+        <h3><Link className="sx-stretch" href={`${base}/products/${p.slug}`}>{p.name}</Link></h3>
+        {p.brand && <small className="sx-brandline">{p.brand}</small>}
+        <p>{p.summary}</p>
+      </div>
+      <div className="sx-foot"><span className="sx-more">View details <i aria-hidden="true">→</i></span><Link className="sx-mini" href={`${base}/request-quote?product=${encodeURIComponent(p.name)}`}>Get quote</Link></div>
+    </article>
+  );
+}
+
+export function BrandCard({ b, base }: { b: Doc; base: string }) {
+  const ext = !!b.website;
+  const href = ext ? b.website : `${base}/products?brand=${encodeURIComponent(b.name)}`;
+  const inner = <><span className="sx-mono" aria-hidden="true">{String(b.name).slice(0, 2)}</span><span><b>{b.name}</b>{b.summary && <span className="sx-sub">{b.summary}</span>}</span><i aria-hidden="true" className="sx-arrow">→</i></>;
+  return ext ? <a className="sx-brand" href={href} target="_blank" rel="noopener noreferrer">{inner}</a> : <Link className="sx-brand" href={href}>{inner}</Link>;
+}
+
+export function ActionCard({ title, text, href, icon, num }: { title: string; text: string; href: string; icon?: React.ReactNode; num?: string }) {
+  return (
+    <article className="sx-card sx-feature">
+      {icon && <div className="sx-ico">{icon}</div>}
+      {num && <span className="sx-num">{num}</span>}
+      <h3>{title}</h3><p>{text}</p>
+      <Link className="sx-more" href={href}>Ask about this <i aria-hidden="true">→</i></Link>
+    </article>
+  );
+}
