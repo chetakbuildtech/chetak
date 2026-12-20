@@ -560,7 +560,7 @@ describe("public website", () => {
     const signedIn = await page("/", { cookie: "csrf=x" });
     assert.ok(!signedIn.text.includes("sx-header"), "signed-in people still get the app at /");
     await A.put("site", { ...(await A.get("site")).content, brand: { ...s.content.brand, color: "#123456", color2: "#654321", phone: "9876543210", email: "hello@a.test", whatsapp: "919876543210" }, published: true });
-    assert.ok((await page("/site")).text.includes("--gold:#123456"), "brand colour applied");
+    assert.ok((await page("/site")).text.includes("--c1:#123456"), "brand colour applied");
     const home = await page("/site");
     assert.ok(home.text.includes(s.content.hero.title.replace(/&/g, "&amp;")));
     assert.ok(home.text.includes("919876543210"), "whatsapp link");

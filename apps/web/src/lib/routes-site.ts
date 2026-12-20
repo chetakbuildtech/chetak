@@ -8,7 +8,7 @@ import { SAMPLE_BRANDS, SAMPLE_GUIDES, SAMPLE_PAGES, SAMPLE_PRODUCTS, sampleCont
 
 const db = async () => (await mongo()).db;
 const url = z.union([z.literal(""), z.url("Use a full web address starting with https://").refine((u) => /^https?:\/\//.test(u), "Use http or https")]).default("");
-const hex = z.string().trim().regex(/^(#[0-9a-fA-F]{6})?$/, "Use a colour like #D4AF37").default("");
+const hex = z.string().trim().regex(/^(#[0-9a-fA-F]{6})?$/, "Use a colour like #14A3A8").default("");
 const pair = z.strictObject({ title: text(80), text: opt(400) });
 const contentSchema = z.strictObject({
   published: z.boolean(),

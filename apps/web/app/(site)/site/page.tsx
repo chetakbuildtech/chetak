@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { need, CtaBand } from "@/src/site/parts";
 import { pub } from "@/src/lib/site";
+import { HeroArt, ProductArt, SolutionIcon } from "@/src/site/art";
 import { HeroParallax, Magnetic, Reveal, SplitHeading, Stagger, StaggerItem, Counter } from "@/src/site/motion";
 
 export default async function Home() {
@@ -16,7 +17,7 @@ export default async function Home() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, "\\u003c") }} />
       <section className="sx-hero">
         <div className="sx-blob sx-blob-a" aria-hidden="true" /><div className="sx-blob sx-blob-b" aria-hidden="true" />
-        <HeroParallax image={s.hasHero ? /* eslint-disable-next-line @next/next/no-img-element */ <img className="sx-hero-img" src={`/api/v1/public/image/hero?v=${s.v}`} alt="" /> : undefined}>
+        <HeroParallax image={s.hasHero ? /* eslint-disable-next-line @next/next/no-img-element */ <img className="sx-hero-img" src={`/api/v1/public/image/hero?v=${s.v}`} alt="" /> : <HeroArt />}>
           <div>
             {c.hero.eyebrow && <Reveal y={12}><div className="sx-eyebrow">{c.hero.eyebrow}</div></Reveal>}
             <SplitHeading as="h1" text={c.hero.title} immediate delay={0.1} />
@@ -32,7 +33,7 @@ export default async function Home() {
       {c.solutions.length > 0 && (
         <section className="sx-sec"><div className="sx-wrap">
           <div className="sx-head"><SplitHeading text="Solutions for every stage of a project" /><Link href={`${s.base}/solutions`}>All solutions</Link></div>
-          <Stagger className="sx-grid">{c.solutions.map((x, i) => <StaggerItem key={x.title}><article className="sx-card"><span className="sx-num">{String(i + 1).padStart(2, "0")}</span><h3>{x.title}</h3><p>{x.text}</p></article></StaggerItem>)}</Stagger>
+          <Stagger className="sx-grid">{c.solutions.map((x, i) => <StaggerItem key={x.title}><article className="sx-card"><SolutionIcon i={i} /><span className="sx-num">{String(i + 1).padStart(2, "0")}</span><h3>{x.title}</h3><p>{x.text}</p></article></StaggerItem>)}</Stagger>
         </div></section>
       )}
       {shown.length > 0 && (
@@ -40,7 +41,7 @@ export default async function Home() {
           <div className="sx-head"><SplitHeading text="Products" /><Link href={`${s.base}/products`}>View all products</Link></div>
           <Stagger className="sx-grid">{shown.map((p) => (
             <StaggerItem key={p._id as string}><Link data-cursor="View" className="sx-card sx-prod" href={`${s.base}/products/${p.slug}`}>
-              {p.image && /* eslint-disable-next-line @next/next/no-img-element */ <img src={`/api/v1/public/product-image/${p._id}`} alt="" loading="lazy" />}
+              {p.image ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={`/api/v1/public/product-image/${p._id}`} alt="" loading="lazy" /> : <ProductArt name={p.name} category={p.category} />}
               {p.category && <span className="sx-tag">{p.category}</span>}<h3>{p.name}</h3><p>{p.summary}</p>
             </Link></StaggerItem>))}</Stagger>
         </div></section>

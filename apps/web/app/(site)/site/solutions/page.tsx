@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SolutionIcon } from "@/src/site/art";
 import { need, Hero, CtaBand } from "@/src/site/parts";
 import { Reveal, Stagger, StaggerItem, SplitHeading, Magnetic } from "@/src/site/motion";
 export const metadata: Metadata = { title: "Solutions" };
@@ -8,7 +9,7 @@ export default async function Solutions() {
   return (
     <>
       <Hero eyebrow="Solutions" title="Solutions across every stage of a project" text="From the foundation to the finishing coat, find the materials that suit each stage of your build." />
-      <section className="sx-sec"><div className="sx-wrap"><Stagger className="sx-grid">{c.solutions.map((x, i) => <StaggerItem key={x.title}><article className="sx-card"><span className="sx-num">{String(i + 1).padStart(2, "0")}</span><h3>{x.title}</h3><p>{x.text}</p></article></StaggerItem>)}</Stagger></div></section>
+      <section className="sx-sec"><div className="sx-wrap"><Stagger className="sx-grid">{c.solutions.map((x, i) => <StaggerItem key={x.title}><article className="sx-card"><SolutionIcon i={i} /><span className="sx-num">{String(i + 1).padStart(2, "0")}</span><h3>{x.title}</h3><p>{x.text}</p></article></StaggerItem>)}</Stagger></div></section>
       {c.sectors.length > 0 && <section className="sx-sec sx-alt"><div className="sx-wrap"><div className="sx-head"><SplitHeading text="Sectors we serve" /></div><Stagger className="sx-grid sx-small">{c.sectors.map((x) => <StaggerItem key={x.title}><article className="sx-card"><h3>{x.title}</h3><p>{x.text}</p></article></StaggerItem>)}</Stagger></div></section>}
       <section className="sx-sec"><Reveal className="sx-wrap sx-actions"><Link className="sx-btn" href={`${s.base}/products`}>Browse products</Link><Link className="sx-btn sx-btn-ghost" href={`${s.base}/resources`}>Read buying guides</Link></Reveal></section>
       <CtaBand s={s} />

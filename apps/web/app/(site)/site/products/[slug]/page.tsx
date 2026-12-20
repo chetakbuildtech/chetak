@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { need, Crumbs, Rich, CtaBand } from "@/src/site/parts";
+import { ProductArt } from "@/src/site/art";
 import { mongo } from "@/src/lib/core";
 import type { Doc } from "@/src/lib/api";
 import { Reveal, Stagger, StaggerItem, SplitHeading, Magnetic } from "@/src/site/motion";
@@ -27,7 +28,7 @@ export default async function Product({ params }: { params: Promise<{ slug: stri
           {uses.length > 0 && <><h2>Where it is used</h2><ul className="sx-list">{uses.map((u) => <li key={u}>{u}</li>)}</ul></>}
         </div>
         <aside className="sx-side">
-          {p.image && /* eslint-disable-next-line @next/next/no-img-element */ <img src={`/api/v1/public/product-image/${p._id}`} alt={p.name} />}
+          {p.image ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={`/api/v1/public/product-image/${p._id}`} alt={p.name} /> : <ProductArt name={p.name} category={p.category} />}
           {p.packSizes && <p><b>Pack sizes</b><br />{p.packSizes}</p>}
           <Link className="sx-btn" href={`${s.base}/request-quote`}>Request a quote</Link>
         </aside>

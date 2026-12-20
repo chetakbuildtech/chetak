@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { need, Hero, CtaBand } from "@/src/site/parts";
 import { pub } from "@/src/lib/site";
+import { ProductArt } from "@/src/site/art";
 import { Reveal, Stagger, StaggerItem, SplitHeading, Magnetic } from "@/src/site/motion";
 export const metadata: Metadata = { title: "Products" };
 export default async function Products({ searchParams }: { searchParams: Promise<{ category?: string; q?: string }> }) {
@@ -25,7 +26,7 @@ export default async function Products({ searchParams }: { searchParams: Promise
         {shown.length === 0 ? <p className="sx-empty">No products match. <Link href={`${s.base}/products`}>Clear filters</Link></p> : (
           <Stagger className="sx-grid">{shown.map((p) => (
             <StaggerItem key={p._id as string}><Link data-cursor="View" className="sx-card sx-prod" href={`${s.base}/products/${p.slug}`}>
-              {p.image && /* eslint-disable-next-line @next/next/no-img-element */ <img src={`/api/v1/public/product-image/${p._id}`} alt="" loading="lazy" />}
+              {p.image ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={`/api/v1/public/product-image/${p._id}`} alt="" loading="lazy" /> : <ProductArt name={p.name} category={p.category} />}
               {p.category && <span className="sx-tag">{p.category}</span>}<h3>{p.name}</h3>{p.brand && <small>{p.brand}</small>}<p>{p.summary}</p>
             </Link></StaggerItem>))}</Stagger>)}
       </div></section>
