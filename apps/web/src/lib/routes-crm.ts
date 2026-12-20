@@ -6,7 +6,7 @@ import { text, opt, email, phone, gstin, stateCode, date, money, ref, percent, h
 
 export const STAGES = ["new", "contacted", "quoted", "negotiation", "won", "lost"] as const;
 
-interface Resource {
+export interface Resource {
   name: string; label: string; perm: string; write: string;
   schema: z.ZodObject; search: string[]; sort: string[]; filters: string[];
   /** field -> collection; referenced records must belong to the same company */
@@ -21,7 +21,7 @@ interface Resource {
   decorate?: (c: Ctx, rows: Doc[]) => Promise<unknown[]>;
 }
 
-async function names(c: Ctx, col: string, ids: unknown[]) {
+export async function names(c: Ctx, col: string, ids: unknown[]) {
   const s = await scoped(c, col);
   const rows = await s.find({ _id: { $in: ids.filter(Boolean) as string[] } }).toArray();
   return new Map(rows.map((r) => [r._id, r.name as string]));
@@ -122,7 +122,8 @@ async function checkRefs(c: Ctx, r: Resource, data: Record<string, unknown>) {
     }
 }
 
-for (const r of resources) {
+export function registerResources(list: Resource[]) {
+for (const r of list) {
   const out = async (c: Ctx, rows: Doc[]) => (r.decorate ? r.decorate(c, rows) : rows);
 
   route("GET", r.name, r.perm, async (c) => {
@@ -133,7 +134,7 @@ for (const r of resources) {
     if (q) and.push({ $or: r.search.map((f) => ({ [f]: searchRegex(q) })) } as Filter<Doc>);
     for (const f of r.filters) {
       const v = c.query.get(f);
-      if (v) and.push({ [f]: f === "done" ? v === "true" : v } as Filter<Doc>);
+      if (v) and.push({ [f]: ["done", "published"].includes(f) ? v === "true" : v } as Filter<Doc>);
     }
     const range = r.name === "followups" ? dateRange(c.query, "dueDate") : dateRange(c.query, "createdAt", true);
     if (range) and.push(range as Filter<Doc>);
@@ -180,6 +181,8 @@ for (const r of resources) {
     return { ok: true };
   });
 }
+}
+registerResources(resources);
 
 // people who can own deals and follow-ups (no emails or roles exposed)
 route("GET", "people", "crm:read", async (c) => ({ items: (await (await scoped(c, "users")).find({ active: true }).toArray()).map((u) => ({ _id: u._id, name: u.name })) }));

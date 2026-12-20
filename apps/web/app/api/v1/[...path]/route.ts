@@ -6,6 +6,7 @@ import "@/src/lib/routes-crm";
 import "@/src/lib/routes-stock";
 import "@/src/lib/routes-docs";
 import "@/src/lib/routes-gst";
+import "@/src/lib/routes-site";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

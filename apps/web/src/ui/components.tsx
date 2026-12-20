@@ -124,7 +124,7 @@ export function useAction(after?: () => void) {
   async function run(fn: () => Promise<unknown>, confirmText?: string) {
     if (confirmText && !(await ask(confirmText))) return;
     setError(""); setBusy(true);
-    try { await fn(); toast("Done"); after?.(); } catch (e) { setError((e as Error).message); toast((e as Error).message, true); } finally { setBusy(false); }
+    try { const out = await fn(); toast(typeof out === "string" ? out : "Done"); after?.(); } catch (e) { setError((e as Error).message); toast((e as Error).message, true); } finally { setBusy(false); }
   }
   return { run, error, busy };
 }

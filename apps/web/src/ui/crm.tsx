@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, Row, useLoad, useCan, inr, day, label, initials, Stamp, today } from "./lib";
 import { gstFill } from "./gst";
+import { PictureButton } from "./website";
 import { PageHead, Field, FormModal, List, Column, FilterDef, Err, Loading, useAction, remove, stateField, STATE_OPTIONS } from "./components";
 
 const STAGES = ["new", "contacted", "quoted", "negotiation", "won", "lost"];
@@ -46,6 +47,23 @@ export const RESOURCES: Record<string, Cfg> = {
   warehouses: { open: (r) => `/warehouses/${r._id}`, title: "Warehouses", one: "warehouse", write: "stock:write", search: "Search warehouses",
     fields: [{ name: "name", label: "Name", required: true }, { name: "city", label: "City" }, { name: "address", label: "Address", type: "textarea" }],
     columns: [{ head: "Warehouse", sort: "name", cell: (r) => r.name }, { head: "City", cell: (r) => r.city || "—" }, { head: "Address", cell: (r) => r.address || "—" }] },
+  webproducts: { title: "Web products", one: "product", write: "site:write", search: "Search products", blank: { published: true, order: 0 },
+    fields: [{ name: "name", label: "Name", required: true }, { name: "category", label: "Category", hint: "For example Waterproofing, Flooring, Grouting" }, { name: "brand", label: "Brand" }, { name: "summary", label: "Short summary", type: "textarea" }, { name: "description", label: "Description", type: "textarea", hint: "Blank line = new paragraph. “## ” heading, “- ” bullet." }, { name: "uses", label: "Where it is used (one per line)", type: "textarea" }, { name: "packSizes", label: "Pack sizes" }, { name: "featured", label: "Show on home page", type: "checkbox" }, { name: "published", label: "Visible on website", type: "checkbox" }, { name: "order", label: "Sort order (small numbers first)", type: "number" }],
+    columns: [{ head: "Product", sort: "name", cell: (r) => two(r.name, r.brand) }, { head: "Category", sort: "category", cell: (r) => r.category || "—" }, { head: "Picture", cell: (r) => (r.image ? "Yes" : "—") }, { head: "Status", cell: (r) => <Stamp s={r.published ? "active" : "draft"} /> }],
+    filters: [{ name: "published", label: "Visibility", options: [["true", "Visible"], ["false", "Hidden"]] }] },
+  webbrands: { title: "Brands", one: "brand", write: "site:write", search: "Search brands", blank: { published: true, order: 0 },
+    fields: [{ name: "name", label: "Name", required: true }, { name: "summary", label: "What they make", type: "textarea" }, { name: "website", label: "Website link" }, { name: "published", label: "Visible on website", type: "checkbox" }, { name: "order", label: "Sort order", type: "number" }],
+    columns: [{ head: "Brand", sort: "name", cell: (r) => r.name }, { head: "About", cell: (r) => r.summary || "—" }, { head: "Status", cell: (r) => <Stamp s={r.published ? "active" : "draft"} /> }] },
+  webguides: { title: "Guides", one: "guide", write: "site:write", search: "Search guides", blank: { published: true, order: 0, category: "Buying guide" },
+    fields: [{ name: "title", label: "Title", required: true }, { name: "category", label: "Type", required: true, options: [["Buying guide", "Buying guide"], ["Product list", "Product list"], ["Technical note", "Technical note"]] }, { name: "summary", label: "Short summary", type: "textarea" }, { name: "body", label: "Text", type: "textarea", hint: "Blank line = new paragraph. “## ” heading, “- ” bullet." }, { name: "published", label: "Visible on website", type: "checkbox" }, { name: "order", label: "Sort order", type: "number" }],
+    columns: [{ head: "Guide", sort: "title", cell: (r) => two(r.title, r.category) }, { head: "Status", cell: (r) => <Stamp s={r.published ? "active" : "draft"} /> }] },
+  webpages: { title: "Extra pages", one: "page", write: "site:write", search: "Search pages", blank: { published: true, order: 0 },
+    fields: [{ name: "title", label: "Title", required: true }, { name: "body", label: "Text", type: "textarea", hint: "Blank line = new paragraph. “## ” heading, “- ” bullet." }, { name: "showInNav", label: "Show in the top menu", type: "checkbox" }, { name: "published", label: "Visible on website", type: "checkbox" }, { name: "order", label: "Sort order", type: "number" }],
+    columns: [{ head: "Page", sort: "title", cell: (r) => two(r.title, `/p/${r.slug}`) }, { head: "In menu", cell: (r) => (r.showInNav ? "Yes" : "—") }, { head: "Status", cell: (r) => <Stamp s={r.published ? "active" : "draft"} /> }] },
+  enquiries: { title: "Enquiries", one: "enquiry", write: "crm:write", search: "Search name, phone or message",
+    fields: [{ name: "kind", label: "Type", required: true, options: [["quote", "Quote request"], ["contact", "Contact message"]] }, { name: "name", label: "Name", required: true }, { name: "company", label: "Company" }, { name: "phone", label: "Phone", type: "tel" }, { name: "email", label: "Email", type: "email" }, { name: "city", label: "City" }, { name: "message", label: "Message", type: "textarea" }, { name: "status", label: "Status", required: true, options: [["new", "New"], ["contacted", "Contacted"], ["closed", "Closed"]] }],
+    columns: [{ head: "From", sort: "name", cell: (r) => two(r.name, r.company) }, { head: "Contact", cell: (r) => two(r.phone || "—", r.email) }, { head: "Message", cell: (r) => <span>{(r.message || "").slice(0, 90)}</span> }, { head: "Type", cell: (r) => (r.kind === "quote" ? "Quote" : "Contact") }, { head: "Status", sort: "status", cell: (r) => <Stamp s={r.status} /> }],
+    filters: [{ name: "status", label: "Status", options: [["new", "New"], ["contacted", "Contacted"], ["closed", "Closed"]] }, { name: "kind", label: "Type", options: [["quote", "Quote request"], ["contact", "Contact message"]] }] },
   items: { open: (r) => `/items/${r._id}`, title: "Stock items", one: "stock item", write: "stock:write", search: "Search by name or SKU",
     fields: [{ name: "name", label: "Name", required: true }, { name: "sku", label: "SKU", required: true }, { name: "hsn", label: "HSN/SAC code", hint: "Needed before an invoice can be issued" }, { name: "unit", label: "Unit", required: true, hint: "BAG, KG, LTR, TON…" }, { name: "rate", label: "Rate (₹)", type: "number", required: true }, { name: "taxRate", label: "GST %", type: "number", required: true }, { name: "reorderLevel", label: "Reorder level", type: "number" }],
     columns: [{ head: "Item", sort: "name", cell: (r) => two(r.name, r.sku) }, { head: "Rate", cell: (r) => <span className="qty">{inr(Math.round(r.rate * 100))} / {r.unit}</span> }, { head: "GST", cell: (r) => `${r.taxRate}%` }, { head: "On hand", cell: (r) => <span className="qty">{r.onHand} {r.unit}</span> }, { head: "Level", cell: (r) => <Stamp s={r.low ? "low" : "active"} /> }] },
@@ -68,6 +86,8 @@ export function ResourcePage({ name }: { name: string }) {
         actions={can(cfg.write) ? (r) => (
           <>
             {name === "followups" && !r.done && <button className="icon-btn" onClick={() => run(() => api(`followups/${r._id}`, "PUT", { ...pick(followupFields, r), done: true }))}>Mark done</button>}
+            {name === "webproducts" && <PictureButton product={r} onDone={done} />}
+            {name === "enquiries" && r.status === "new" && <button className="icon-btn" onClick={() => run(() => api(`enquiries/${r._id}`, "PUT", { ...pick(cfg.fields, r), status: "contacted" }))}>Mark contacted</button>}
             <button className="icon-btn" onClick={() => setEdit(r)}>Edit</button>
             <button className="icon-btn danger" onClick={() => run(() => remove(`${name}/${r._id}`), `Delete this ${cfg.one}? This cannot be undone.`)}>Delete</button>
           </>

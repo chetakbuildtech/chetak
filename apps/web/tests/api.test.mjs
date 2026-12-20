@@ -510,3 +510,131 @@ describe("company, dashboard, audit, suspension", () => {
     assert.equal((await call("auth/login", { method: "POST", body: { email: "admin@b.test", password: PW } })).status, 403);
   });
 });
+
+describe("public website", () => {
+  let C;
+  const page = async (p, headers = {}) => { const r = await fetch(`${BASE}${p}`, { headers }); return { status: r.status, text: await r.text() }; };
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  test("nothing is shown until the company publishes", async () => {
+    assert.equal((await page("/site")).status, 404);
+    assert.equal((await call("public/image/hero")).status, 404);
+    const s = await A.get("site");
+    assert.equal(s.content.published, false);
+    assert.ok(s.content.hero.title.length > 5, "sample wording is offered");
+  });
+  test("only people with website permission can edit it", async () => {
+    for (const role of ["MANAGER", "SALES", "VIEWER"]) { await A.post("users", { name: role, email: `site${role.toLowerCase()}@a.test`, role, password: PW }); roles[role] = await login(`site${role.toLowerCase()}@a.test`); }
+    const s = await A.get("site");
+    await roles.SALES.get("site", 403);
+    await roles.SALES.put("site", s.content, 403);
+    await roles.SALES.post("site/seed", {}, 403);
+    await roles.SALES.post("webproducts", { name: "X" }, 403);
+    await roles.MANAGER.get("site");
+  });
+  test("content is validated", async () => {
+    const s = await A.get("site");
+    await A.put("site", { ...s.content, hero: { ...s.content.hero, title: "" } }, 422);
+    await A.put("site", { ...s.content, brand: { ...s.content.brand, facebook: "javascript:alert(1)" } }, 422);
+    await A.put("site", { ...s.content, brand: { ...s.content.brand, whatsapp: "abc" } }, 422);
+    await A.put("site", { ...s.content, extra: 1 }, 422);
+  });
+  test("publish with sample content and every page loads", async () => {
+    const s = await A.get("site");
+    await A.put("site", { ...s.content, published: true, brand: { ...s.content.brand, phone: "9876543210", email: "hello@a.test", whatsapp: "919876543210" } });
+    const seeded = await A.post("site/seed", {});
+    assert.ok(seeded.added.webproducts >= 8 && seeded.added.webguides >= 3 && seeded.added.webbrands >= 3);
+    assert.deepEqual((await A.post("site/seed", {})).added, {}, "seeding twice adds nothing");
+    for (const p of ["/site", "/site/about", "/site/products", "/site/solutions", "/site/resources", "/site/contact", "/site/request-quote", "/site/p/delivery-and-dispatch"]) {
+      const r = await page(p);
+      assert.equal(r.status, 200, p);
+      assert.ok(r.text.includes("Renamed Ltd"), p);
+    }
+    const home = await page("/site");
+    assert.ok(home.text.includes(s.content.hero.title.replace(/&/g, "&amp;")));
+    assert.ok(home.text.includes("919876543210"), "whatsapp link");
+    const products = await A.get("webproducts?limit=50");
+    const first = products.items[0];
+    assert.ok((await page(`/site/products/${first.slug}`)).text.includes(first.name));
+    assert.equal((await page("/site/products/no-such-thing")).status, 404);
+    assert.ok((await page("/sitemap.xml")).text.includes(`/site/products/${first.slug}`));
+    assert.ok((await page("/robots.txt")).text.includes("sitemap"));
+  });
+  test("admin edits show on the site; hidden items disappear", async () => {
+    const s = await A.get("site");
+    await A.put("site", { ...s.content, hero: { ...s.content.hero, title: "Brand new heading 123" } });
+    assert.ok((await page("/site")).text.includes("Brand new heading 123"));
+    const p = (await A.get("webproducts?q=tile&limit=5")).items[0];
+    await A.put(`webproducts/${p._id}`, { name: p.name, published: false, order: 1 });
+    assert.ok(!(await page("/site/products")).text.includes(p.name));
+    assert.equal((await page(`/site/products/${p.slug}`)).status, 404);
+    assert.equal((await A.get(`webproducts?published=false`)).total, 1);
+  });
+  test("typed markup is shown as text, never run", async () => {
+    const made = await A.post("webproducts", { name: "Probe <b>x</b>", description: "<script>window.hacked=1</script>\n\n## Title\n\n- one\n- two", published: true, order: 0 });
+    const r = await page(`/site/products/${made.slug}`);
+    assert.ok(!r.text.includes("<script>window.hacked"));
+    assert.ok(r.text.includes("&lt;script&gt;window.hacked"));
+    assert.ok(r.text.includes("<li>one</li>"));
+    const dup = await A.post("webproducts", { name: "Probe <b>x</b>", published: true, order: 0 });
+    assert.notEqual(dup.slug, made.slug);
+    await A.del(`webproducts/${dup._id}`);
+  });
+  test("pictures: only PNG or JPEG, shown from the public address", async () => {
+    await A.post("site/image/hero", { data: Buffer.from("not an image").toString("base64") }, 422);
+    await A.post("site/image/other", { data: png }, 404);
+    await A.post("site/image/hero", { data: png });
+    const r = await call("public/image/hero");
+    assert.equal(r.status, 200); assert.equal(r.headers.get("content-type"), "image/png");
+    assert.ok((await page("/site")).text.includes("/api/v1/public/image/hero"));
+    const p = (await A.get("webproducts?limit=1")).items[0];
+    await A.post(`webproducts/${p._id}/image`, { data: png });
+    assert.equal((await call(`public/product-image/${p._id}`)).status, 200);
+    await A.del("site/image/hero");
+    assert.equal((await call("public/image/hero")).status, 404);
+  });
+  test("enquiry becomes an enquiry, a lead and a follow-up for today", async () => {
+    const ip = { "x-real-ip": "10.1.1.1" };
+    const send = (body, headers = ip) => call("public/enquiries", { method: "POST", body, headers });
+    const dealsBefore = (await A.get("deals?limit=1")).total, fuBefore = (await A.get("followups?done=false&limit=1")).total;
+    const ok = await send({ kind: "quote", name: "Ravi Sharma", company: "Sharma Builders", phone: "9812345678", city: "Jodhpur", message: "40 x 20 L waterproofing admixture", website: "" });
+    assert.equal(ok.status, 201);
+    const e = (await A.get("enquiries?q=Sharma")).items;
+    assert.equal(e.length, 1); assert.equal(e[0].status, "new"); assert.equal(e[0].source, "website");
+    assert.equal((await A.get("deals?limit=1")).total, dealsBefore + 1);
+    const fus = await A.get("followups?done=false&limit=100");
+    assert.equal(fus.total, fuBefore + 1);
+    assert.ok(fus.items.some((f) => f.note.includes("Ravi Sharma") && f.dueDate === today));
+    await roles.VIEWER.get("enquiries");
+    await roles.VIEWER.put(`enquiries/${e[0]._id}`, { ...e[0], status: "closed" }, 403);
+    await A.put(`enquiries/${e[0]._id}`, { kind: "quote", name: "Ravi Sharma", phone: "9812345678", email: "", status: "contacted" });
+    assert.equal((await A.get("enquiries?status=contacted")).total, 1);
+  });
+  test("enquiry form refuses bad input, bots and floods", async () => {
+    const ip = { "x-real-ip": "10.2.2.2" };
+    const send = (body) => call("public/enquiries", { method: "POST", body, headers: ip });
+    assert.equal((await send({ kind: "contact", name: "No contact", message: "hi" })).status, 422);
+    assert.equal((await send({ kind: "quote", name: "A", phone: "9812345678", message: "x" })).status, 422);
+    assert.equal((await send({ kind: "contact", name: "A", phone: "9812345678", message: "hi", admin: true })).status, 422);
+    assert.equal((await send({ kind: "contact", name: "A", email: "bad", message: "hi" })).status, 422);
+    const before = (await A.get("enquiries?limit=1")).total;
+    assert.equal((await send({ kind: "contact", name: "Bot", phone: "9812345678", message: "buy now", website: "http://spam" })).status, 201);
+    assert.equal((await A.get("enquiries?limit=1")).total, before, "bot message is dropped silently");
+    let last;
+    for (let i = 0; i < 6; i++) last = await send({ kind: "contact", name: `Flood ${i}`, phone: "9812345678", message: "hello" });
+    assert.equal(last.status, 429);
+  });
+  test("another company's website and enquiries stay separate", async () => {
+    const { id } = await dev.post("platform/tenants", { name: "Third Traders", stateCode: "08", gstin: "08AAAAA0000A1Z5", adminName: "C", adminEmail: "admin@c.test", adminPassword: PW });
+    C = await login("admin@c.test"); await enable2fa(C);
+    const cs = await C.get("site");
+    assert.ok(cs.content.hero.text.includes("Third Traders"), "sample wording uses its own name");
+    await C.put("site", { ...cs.content, published: true });
+    const own = await C.post("webproducts", { name: "Only C product", published: true, order: 0 });
+    assert.ok(!(await A.get("webproducts?q=Only")).items.length);
+    await A.get(`webproducts/${own._id}`, 404);
+    await A.put(`webproducts/${own._id}`, { name: "Hijack", published: true, order: 0 }, 404);
+    await A.post(`webproducts/${own._id}/image`, { data: png }, 404);
+    assert.equal((await C.get("enquiries")).total, 0);
+    assert.ok(id);
+  });
+});

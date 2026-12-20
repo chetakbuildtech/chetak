@@ -6,19 +6,21 @@ import { api, ApiError, Me, MeContext, label, initials } from "./lib";
 import { Err, Input, Loading } from "./components";
 import { Feedback, toast } from "./feedback";
 import { useIdleSignOut } from "./session";
-import { LayoutDashboard, Package, ArrowLeftRight, Warehouse, Users as UsersIcon, KanbanSquare, BellRing, FileText, FileCheck2, Receipt, Truck, ShoppingCart, Building2, UserCog, ShieldCheck, Settings, ScrollText, Menu, X, Moon, Sun, LogOut, ChevronDown, ChevronRight, Eye, EyeOff, ArrowRight, Loader2, Lock } from "lucide-react";
+import { LayoutDashboard, Package, ArrowLeftRight, Warehouse, Users as UsersIcon, KanbanSquare, BellRing, FileText, FileCheck2, Receipt, Truck, ShoppingCart, Building2, UserCog, ShieldCheck, Settings, ScrollText, Menu, X, Moon, Sun, LogOut, ChevronDown, ChevronRight, Eye, EyeOff, ArrowRight, Loader2, Lock, Globe, Boxes, Award, BookOpen, FilePlus, Inbox } from "lucide-react";
 import { ResourcePage, CustomerProfile, Pipeline, RecordPage } from "./crm";
 import { DocList, DocPage, KINDS } from "./docs";
+import { Website } from "./website";
 import { Dashboard, Transactions, Users, Roles, Company, Audit, Platform, Security } from "./admin";
 
 const NAV: [string, [string, string, string][]][] = [
   ["Operations", [["", "Dashboard", "dashboard:read"], ["items", "Stock items", "stock:read"], ["transactions", "Transactions", "stock:read"], ["warehouses", "Warehouses", "stock:read"]]],
   ["Sales & CRM", [["customers", "Customers", "crm:read"], ["pipeline", "Pipeline", "crm:read"], ["followups", "Follow-ups", "crm:read"], ["quotations", "Quotations", "sales:read"], ["proformas", "Proforma invoices", "sales:read"], ["invoices", "Invoices", "sales:read"]]],
   ["Purchasing", [["vendors", "Vendors", "purchase:read"], ["purchase-orders", "Purchase orders", "purchase:read"]]],
+  ["Website", [["website", "Website content", "site:write"], ["webproducts", "Web products", "site:write"], ["webbrands", "Brands", "site:write"], ["webguides", "Guides", "site:write"], ["webpages", "Extra pages", "site:write"], ["enquiries", "Enquiries", "crm:read"]]],
   ["Administration", [["platform", "Companies", "platform:manage"], ["users", "Users", "users:read"], ["roles", "Roles & permissions", "users:read"], ["company", "Company profile", "company:write"], ["audit", "Audit log", "audit:read"]]],
 ];
 
-const ICONS: Record<string, React.ElementType> = { "": LayoutDashboard, items: Package, transactions: ArrowLeftRight, warehouses: Warehouse, customers: UsersIcon, pipeline: KanbanSquare, followups: BellRing, quotations: FileText, proformas: FileCheck2, invoices: Receipt, vendors: Truck, "purchase-orders": ShoppingCart, platform: Building2, users: UserCog, roles: ShieldCheck, company: Settings, audit: ScrollText };
+const ICONS: Record<string, React.ElementType> = { "": LayoutDashboard, items: Package, transactions: ArrowLeftRight, warehouses: Warehouse, customers: UsersIcon, pipeline: KanbanSquare, followups: BellRing, quotations: FileText, proformas: FileCheck2, invoices: Receipt, vendors: Truck, "purchase-orders": ShoppingCart, platform: Building2, website: Globe, webproducts: Boxes, webbrands: Award, webguides: BookOpen, webpages: FilePlus, enquiries: Inbox, users: UserCog, roles: ShieldCheck, company: Settings, audit: ScrollText };
 const BOTTOM = ["", "customers", "quotations", "invoices", "items"];
 
 function useTheme() {
@@ -115,8 +117,8 @@ function Screen({ parts }: { parts: string[] }) {
   if (KINDS[a]) return b ? <DocPage key={`${a}/${b}`} slug={a} id={b} /> : <DocList key={a} slug={a} />;
   if (a === "customers" && b) return <CustomerProfile key={b} id={b} />;
   if (b && (a === "vendors" || a === "items" || a === "warehouses")) return <RecordPage key={`${a}/${b}`} name={a} id={b} />;
-  if (["customers", "followups", "vendors", "warehouses", "items"].includes(a)) return <ResourcePage key={a} name={a} />;
-  const pages: Record<string, React.ReactNode> = { "": <Dashboard />, pipeline: <Pipeline />, transactions: <Transactions />, users: <Users />, roles: <Roles />, company: <Company />, audit: <Audit />, platform: <Platform />, security: <Security /> };
+  if (["customers", "followups", "vendors", "warehouses", "items", "webproducts", "webbrands", "webguides", "webpages", "enquiries"].includes(a)) return <ResourcePage key={a} name={a} />;
+  const pages: Record<string, React.ReactNode> = { "": <Dashboard />, pipeline: <Pipeline />, transactions: <Transactions />, users: <Users />, roles: <Roles />, company: <Company />, website: <Website />, audit: <Audit />, platform: <Platform />, security: <Security /> };
   return pages[a] ?? <div className="empty">Page not found. <Link href="/">Go to the start</Link></div>;
 }
 
