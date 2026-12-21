@@ -65,8 +65,8 @@ export const RESOURCES: Record<string, Cfg> = {
     columns: [{ head: "From", sort: "name", cell: (r) => two(r.name, r.company) }, { head: "Contact", cell: (r) => two(r.phone || "—", r.email) }, { head: "Message", cell: (r) => <span>{(r.message || "").slice(0, 90)}</span> }, { head: "Type", cell: (r) => (r.kind === "quote" ? "Quote" : "Contact") }, { head: "Status", sort: "status", cell: (r) => <Stamp s={r.status} /> }],
     filters: [{ name: "status", label: "Status", options: [["new", "New"], ["contacted", "Contacted"], ["closed", "Closed"]] }, { name: "kind", label: "Type", options: [["quote", "Quote request"], ["contact", "Contact message"]] }] },
   items: { open: (r) => `/items/${r._id}`, title: "Stock items", one: "stock item", write: "stock:write", search: "Search by name or SKU",
-    fields: [{ name: "name", label: "Name", required: true }, { name: "sku", label: "SKU", required: true }, { name: "hsn", label: "HSN/SAC code", hint: "Needed before an invoice can be issued" }, { name: "unit", label: "Unit", required: true, hint: "BAG, KG, LTR, TON…" }, { name: "rate", label: "Rate (₹)", type: "number", required: true }, { name: "taxRate", label: "GST %", type: "number", required: true }, { name: "reorderLevel", label: "Reorder level", type: "number" }],
-    columns: [{ head: "Item", sort: "name", cell: (r) => two(r.name, r.sku) }, { head: "Rate", cell: (r) => <span className="qty">{inr(Math.round(r.rate * 100))} / {r.unit}</span> }, { head: "GST", cell: (r) => `${r.taxRate}%` }, { head: "On hand", cell: (r) => <span className="qty">{r.onHand} {r.unit}</span> }, { head: "Level", cell: (r) => <Stamp s={r.low ? "low" : "active"} /> }] },
+    fields: [{ name: "name", label: "Name", required: true }, { name: "sku", label: "SKU", required: true }, { name: "hsn", label: "HSN/SAC code", hint: "Needed before an invoice can be issued" }, { name: "unit", label: "Unit", required: true, hint: "BAG, KG, LTR, TON…" }, { name: "rate", label: "Rate (₹)", type: "number", hint: "Optional. Can be filled in on each quotation or invoice" }, { name: "taxRate", label: "GST %", type: "number", required: true }, { name: "reorderLevel", label: "Reorder level", type: "number" }, { name: "openingQty", label: "Quantity in stock", type: "number", addOnly: true, hint: "Optional. Adds this much stock now" }, { name: "openingWarehouse", label: "Warehouse for this quantity", from: "warehouses", addOnly: true, hint: "Needed when you enter a quantity" }],
+    columns: [{ head: "Item", sort: "name", cell: (r) => two(r.name, r.sku) }, { head: "Rate", cell: (r) => (r.rate ? <span className="qty">{inr(Math.round(r.rate * 100))} / {r.unit}</span> : <span className="qty">Not set</span>) }, { head: "GST", cell: (r) => `${r.taxRate}%` }, { head: "On hand", cell: (r) => <span className="qty">{r.onHand} {r.unit}</span> }, { head: "Level", cell: (r) => <Stamp s={r.low ? "low" : "active"} /> }] },
 };
 
 export function ResourcePage({ name }: { name: string }) {
@@ -92,11 +92,16 @@ export function ResourcePage({ name }: { name: string }) {
             <button className="icon-btn danger" onClick={() => run(() => remove(`${name}/${r._id}`), `Delete this ${cfg.one}? This cannot be undone.`)}>Delete</button>
           </>
         ) : undefined} />
-      {edit && <FormModal title={`${edit._id ? "Edit" : "Add"} ${cfg.one}`} fields={cfg.fields} initial={edit._id ? pick(cfg.fields, edit) : cfg.blank ?? {}} onClose={() => setEdit(null)}
+      {edit && <FormModal title={`${edit._id ? "Edit" : "Add"} ${cfg.one}`} fields={cfg.fields.filter((f) => !f.addOnly || !edit._id)} initial={edit._id ? pick(cfg.fields, edit) : cfg.blank ?? {}} onClose={() => setEdit(null)}
         onSubmit={async (v) => {
           // customers carry contacts and tags that this form does not edit
           const keep = name === "customers" && edit._id ? { contacts: edit.contacts, tags: edit.tags } : {};
-          await api(edit._id ? `${name}/${edit._id}` : name, edit._id ? "PUT" : "POST", { ...v, ...keep });
+          const { openingQty, openingWarehouse, ...rest } = v as Row;
+          const qty = Number(openingQty || 0);
+          if (!edit._id && qty > 0 && !openingWarehouse) throw new Error("Choose the warehouse for the opening quantity");
+          if (qty < 0) throw new Error("Quantity cannot be negative");
+          const saved = await api(edit._id ? `${name}/${edit._id}` : name, edit._id ? "PUT" : "POST", { ...(name === "items" ? rest : v), ...keep });
+          if (!edit._id && name === "items" && qty > 0) await api("stock/moves", "POST", { kind: "in", itemId: saved._id, warehouseId: openingWarehouse, qty, note: "Opening stock" });
           done();
         }} />}
     </>

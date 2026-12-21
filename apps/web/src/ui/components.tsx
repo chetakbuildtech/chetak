@@ -13,6 +13,8 @@ export interface Field {
   /** load options from this API list */
   from?: string;
   required?: boolean; hint?: string;
+  /** shown only when adding a new record */
+  addOnly?: boolean;
   /** adds a button that fills other fields from this one */
   fill?: (values: Row) => Promise<{ values: Row; note: string }>;
 }

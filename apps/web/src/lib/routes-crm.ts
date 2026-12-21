@@ -97,7 +97,7 @@ const resources: Resource[] = [
   },
   {
     name: "items", label: "Stock item", perm: "stock:read", write: "stock:write",
-    schema: z.strictObject({ name: text(), sku: text(40), hsn, unit: text(12), rate: money, taxRate: percent, reorderLevel: z.number().min(0).max(1e7).default(0) }),
+    schema: z.strictObject({ name: text(), sku: text(40), hsn, unit: text(12), rate: money.default(0), taxRate: percent, reorderLevel: z.number().min(0).max(1e7).default(0) }),
     search: ["name", "sku"], sort: ["name", "sku"], filters: [], usedBy: [["stockmoves", "itemId"], ["documents", "lines.itemId"]],
     detail: async (c, row) => {
       const bal = await (await scoped(c, "balances")).find({ itemId: row._id, qtyMilli: { $gt: 0 } }).toArray();

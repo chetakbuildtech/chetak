@@ -151,6 +151,9 @@ describe("CRM records", () => {
       await A.del(`${name}/${temp._id}`);
       await A.get(`${name}/${temp._id}`, 404);
     }
+    const noRate = await A.post("items", { name: "No rate item", sku: "NORATE", unit: "KG", taxRate: 18 });
+    assert.equal(noRate.rate, 0);
+    await A.del(`items/${noRate._id}`);
     await A.post("items", base.items, 409);
     ids.warehouse2 = (await A.post("warehouses", { name: "Pali Road" }))._id;
   });
