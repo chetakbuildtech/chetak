@@ -49,6 +49,8 @@ export const useCan = () => { const me = useContext(MeContext); return (p: strin
 
 export const inr = (paise = 0) => "₹" + (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 });
 export const day = (d?: string) => (d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+/** date and time in Indian time, for logs: 26 Dec 2026, 9:24 pm */
+export const when = (d?: string | Date) => (d ? new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).replace(/\b(am|pm)\b/i, (m) => m.toLowerCase()) : "—");
 export const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 export const label = (s = "") => s.charAt(0).toUpperCase() + s.slice(1).replace(/[_.]/g, " ").toLowerCase();
 export const initials = (s = "") => s.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();

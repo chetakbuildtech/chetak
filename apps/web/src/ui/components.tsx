@@ -16,6 +16,8 @@ export interface Field {
   /** shown only when adding a new record */
   addOnly?: boolean;
   /** adds a button that fills other fields from this one */
+  /** show this field only while the other values allow it */
+  showWhen?: (values: Row) => boolean;
   fill?: (values: Row) => Promise<{ values: Row; note: string }>;
 }
 
@@ -104,6 +106,7 @@ export function FormModal({ title, fields, initial, onClose, onSubmit, submit = 
       setNote(out.note);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
+  const shown = fields.filter((f) => !f.showWhen || f.showWhen(v));
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) body.current?.querySelector(".error")?.scrollIntoView({ block: "nearest" }); }, [error]);
   async function save(e: React.FormEvent) {
@@ -111,7 +114,7 @@ export function FormModal({ title, fields, initial, onClose, onSubmit, submit = 
     setBusy(true); setError(""); setErrors({});
     try {
       const out: Row = {};
-      for (const f of fields) {
+      for (const f of shown) {
         const x = v[f.name];
         out[f.name] = f.type === "number" ? Number(x || 0) : f.type === "checkbox" ? !!x : x ?? "";
       }
@@ -127,13 +130,18 @@ export function FormModal({ title, fields, initial, onClose, onSubmit, submit = 
   return (
     <Modal title={title} onClose={onClose}>
       <form onSubmit={save} noValidate>
-        <div className={`modal-body form-grid cols-${fields.length >= 7 ? 3 : fields.length >= 3 ? 2 : 1}`} ref={body}>
+        <div className={`modal-body form-grid cols-${shown.length >= 7 ? 3 : shown.length >= 3 ? 2 : 1}`} ref={body}>
           {restored && <div className="draft-note" role="status">Your unsaved entries were restored. <button type="button" className="linklike" onClick={() => { dropDraft(draft); setV(initial); setRestored(false); }}>Start fresh</button></div>}
           <Err m={error} />
-          {fields.map((f) => <div key={f.name} className={f.type === "textarea" ? "ff-wide" : undefined}>
-            <Input f={f} value={v[f.name]} error={errors[f.name]} onChange={(x) => setV((o) => { const n = { ...o, [f.name]: x, ...(f.name === "gstin" ? stateFromGstin(x, fields) : {}) }; writeDraft(draft, fields, n); return n; })} />
-            {f.fill && <div style={{ margin: "-6px 0 14px" }}><button type="button" className="btn-secondary" disabled={busy || !v[f.name]} onClick={() => fillFrom(f)}>Fetch GST details</button>{note && <div className="field-hint" role="status">{note}</div>}</div>}
-          </div>)}
+          {shown.map((f) => {
+            const input = <Input f={f} value={v[f.name]} error={errors[f.name]} onChange={(x) => setV((o) => { const n = { ...o, [f.name]: x, ...(f.name === "gstin" ? stateFromGstin(x, fields) : {}) }; writeDraft(draft, fields, n); return n; })} />;
+            return f.fill
+              ? <div key={f.name} className="ff-wide">
+                  <div className="gst-row">{input}<button type="button" className="btn-accent-sm gst-fetch" disabled={busy || !v[f.name]} onClick={() => fillFrom(f)}>{busy ? "Fetching…" : "Fetch details"}</button></div>
+                  {note && <div className="field-hint gst-note" role="status">{note}</div>}
+                </div>
+              : <div key={f.name} className={f.type === "textarea" ? "ff-wide" : undefined}>{input}</div>;
+          })}
         </div>
         <div className="modal-foot"><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-accent-sm" disabled={busy}>{busy ? "Saving…" : submit}</button></div>
       </form>

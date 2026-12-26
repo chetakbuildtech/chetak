@@ -1,16 +1,17 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, Row, useLoad, useCan, inr, day, label, initials, Stamp, today } from "./lib";
+import { api, Row, useLoad, useCan, inr, day, when, label, initials, Stamp, today } from "./lib";
 import { gstFill } from "./gst";
 import { PictureButton } from "./website";
+import { quickAdd } from "./select";
 import { PageHead, Field, FormModal, List, Column, FilterDef, Err, Loading, useAction, remove, stateField, STATE_OPTIONS } from "./components";
 
 const STAGES = ["new", "contacted", "quoted", "negotiation", "won", "lost"];
 const opts = (a: string[]): [string, string][] => a.map((x) => [x, label(x)]);
 const partyFields: Field[] = [
-  { name: "name", label: "Name", required: true }, { name: "email", label: "Email", type: "email" }, { name: "phone", label: "Phone", type: "tel" },
-  { name: "gstin", label: "GSTIN", fill: gstFill() }, { name: "legalName", label: "Legal name" }, { name: "gstRegisteredOn", label: "GST registration date", type: "date" }, { name: "gstStatus", label: "GST status" }, { name: "city", label: "City" }, stateField, { name: "address", label: "Billing address (one line per row)", type: "textarea" },
+  { name: "gstin", label: "GSTIN", fill: gstFill(), hint: "Type the GSTIN and press Fetch details to fill the rest" }, { name: "name", label: "Name", required: true }, { name: "email", label: "Email", type: "email" }, { name: "phone", label: "Phone", type: "tel" },
+  { name: "legalName", label: "Legal name" }, { name: "gstRegisteredOn", label: "GST registration date", type: "date" }, { name: "gstStatus", label: "GST status" }, { name: "city", label: "City" }, stateField, { name: "address", label: "Billing address (one line per row)", type: "textarea" },
 ];
 /** Customers can have goods delivered somewhere else. */
 const customerFields: Field[] = [...partyFields, { name: "shippingAddress", label: "Shipping address (if different)", type: "textarea" }];
@@ -69,11 +70,33 @@ export const RESOURCES: Record<string, Cfg> = {
     columns: [{ head: "Item", sort: "name", cell: (r) => two(r.name, r.hsn ? `HSN ${r.hsn}` : "") }, { head: "Rate", cell: (r) => (r.rate ? <span className="qty">{inr(Math.round(r.rate * 100))} / {r.unit}</span> : <span className="qty">Not set</span>) }, { head: "GST", cell: (r) => `${r.taxRate}%` }, { head: "On hand", cell: (r) => <span className="qty">{r.onHand} {r.unit}</span> }, { head: "Level", cell: (r) => <Stamp s={r.low ? "low" : "active"} /> }] },
 };
 
+/** saves one record of a list; for a new stock item it also books the opening quantity */
+async function saveRecord(name: string, v: Row, editId?: string, keep: Row = {}) {
+  const { openingQty, openingWarehouse, ...rest } = v;
+  const qty = Number(openingQty || 0);
+  if (!editId && name === "items" && (openingQty == null || openingQty === "")) throw new Error("Enter the quantity in stock");
+  if (!editId && name === "items" && !openingWarehouse) throw new Error("Choose the warehouse for this quantity");
+  if (qty < 0) throw new Error("Quantity cannot be negative");
+  const saved = await api(editId ? `${name}/${editId}` : name, editId ? "PUT" : "POST", { ...(name === "items" ? rest : v), ...keep });
+  if (!editId && name === "items" && qty > 0) await api("stock/moves", "POST", { kind: "in", itemId: saved._id, warehouseId: openingWarehouse, qty, note: "Opening stock" });
+  return saved;
+}
+
+// drop-downs offer "+ Add new" for these lists, so nobody has to leave a form to create a customer, vendor, warehouse or item
+const QUICK = ["customers", "vendors", "warehouses", "items"];
+quickAdd.can = (r, can) => QUICK.includes(r) && !!RESOURCES[r] && can(RESOURCES[r].write);
+quickAdd.render = (r, typed, onSaved, onClose) => {
+  const cfg = RESOURCES[r];
+  return <FormModal title={`Add ${cfg.one}`} fields={cfg.fields} initial={{ ...(cfg.blank ?? {}), ...(typed ? { name: typed } : {}) }} onClose={onClose} submit={`Save ${cfg.one}`}
+    onSubmit={async (v) => { onSaved(await saveRecord(r, v)); }} />;
+};
+
 export function ResourcePage({ name }: { name: string }) {
   const cfg = RESOURCES[name];
   const can = useCan();
   const router = useRouter();
   const [edit, setEdit] = useState<Row | null>(null);
+  const [qtyItem, setQty] = useState<Row | null>(null);
   const [version, setVersion] = useState(0);
   const done = () => setVersion((v) => v + 1);
   const { run, error } = useAction(done);
@@ -86,23 +109,19 @@ export function ResourcePage({ name }: { name: string }) {
         actions={can(cfg.write) ? (r) => (
           <>
             {name === "followups" && !r.done && <button className="icon-btn" onClick={() => run(() => api(`followups/${r._id}`, "PUT", { ...pick(followupFields, r), done: true }))}>Mark done</button>}
+            {name === "items" && can("stock:write") && <button className="icon-btn qty-btn" onClick={() => setQty(r)}>± Quantity</button>}
             {name === "webproducts" && <PictureButton product={r} onDone={done} />}
             {name === "enquiries" && r.status === "new" && <button className="icon-btn" onClick={() => run(() => api(`enquiries/${r._id}`, "PUT", { ...pick(cfg.fields, r), status: "contacted" }))}>Mark contacted</button>}
             <button className="icon-btn" onClick={() => setEdit(r)}>Edit</button>
             <button className="icon-btn danger" onClick={() => run(() => remove(`${name}/${r._id}`), `Delete this ${cfg.one}? This cannot be undone.`)}>Delete</button>
           </>
         ) : undefined} />
+      {qtyItem && <QuantityModal item={qtyItem} onClose={() => setQty(null)} onDone={() => { setQty(null); done(); }} />}
       {edit && <FormModal draft={edit._id ? undefined : `add:${name}`} title={`${edit._id ? "Edit" : "Add"} ${cfg.one}`} fields={cfg.fields.filter((f) => !f.addOnly || !edit._id)} initial={edit._id ? pick(cfg.fields, edit) : cfg.blank ?? {}} onClose={() => setEdit(null)}
         onSubmit={async (v) => {
           // customers carry contacts and tags that this form does not edit
           const keep = name === "customers" && edit._id ? { contacts: edit.contacts, tags: edit.tags } : {};
-          const { openingQty, openingWarehouse, ...rest } = v as Row;
-          const qty = Number(openingQty || 0);
-          if (!edit._id && name === "items" && (openingQty == null || openingQty === "")) throw new Error("Enter the quantity in stock");
-          if (!edit._id && name === "items" && !openingWarehouse) throw new Error("Choose the warehouse for this quantity");
-          if (qty < 0) throw new Error("Quantity cannot be negative");
-          const saved = await api(edit._id ? `${name}/${edit._id}` : name, edit._id ? "PUT" : "POST", { ...(name === "items" ? rest : v), ...keep });
-          if (!edit._id && name === "items" && qty > 0) await api("stock/moves", "POST", { kind: "in", itemId: saved._id, warehouseId: openingWarehouse, qty, note: "Opening stock" });
+          await saveRecord(name, v as Row, edit._id, keep);
           done();
         }} />}
     </>
@@ -234,16 +253,39 @@ export function Pipeline() {
 }
 
 /** A vendor, stock item or warehouse with everything linked to it. */
+
+/** quick stock update for one item: add, remove or move between warehouses, written to the movement log */
+export function QuantityModal({ item, onClose, onDone }: { item: Row; onClose: () => void; onDone: () => void }) {
+  const fields: Field[] = [
+    { name: "kind", label: "What happened", type: "select", required: true, options: [["in", "Stock received (add)"], ["out", "Stock used or sold (remove)"], ["transfer", "Move to another warehouse"]] },
+    { name: "warehouseId", label: "Warehouse", type: "select", from: "warehouses", required: true },
+    { name: "toWarehouseId", label: "Move to warehouse", from: "warehouses", showWhen: (v) => v.kind === "transfer" },
+    { name: "qty", label: `Quantity (${item.unit ?? "units"})`, type: "number", inputMode: "decimal", required: true },
+    { name: "note", label: "Note", type: "textarea", maxLength: 300, hint: "Optional. Supplier, bill number, reason" },
+  ];
+  return <FormModal title={`Update quantity: ${item.name}`} submit="Save quantity" fields={fields} initial={{ kind: "in" }} onClose={onClose}
+    onSubmit={async (v) => {
+      const qty = Number(v.qty);
+      if (!(qty > 0)) throw new Error("Enter a quantity above zero");
+      if (v.kind === "transfer" && !v.toWarehouseId) throw new Error("Choose the warehouse to move to");
+      await api("stock/moves", "POST", { kind: v.kind, itemId: item._id, warehouseId: v.warehouseId, ...(v.kind === "transfer" ? { toWarehouseId: v.toWarehouseId } : {}), qty, note: v.note ?? "" });
+      onDone();
+    }} />;
+}
+
 export function RecordPage({ name, id }: { name: "vendors" | "items" | "warehouses"; id: string }) {
   const cfg = RESOURCES[name];
   const can = useCan();
   const router = useRouter();
-  const { data: r, error } = useLoad<Row>(`${name}/${id}`);
+  const { data: r, error, reload } = useLoad<Row>(`${name}/${id}`);
+  const [qtyOpen, setQtyOpen] = useState(false);
+  const [logV, setLogV] = useState(0);
   if (!r) return error ? <Err m={error} /> : <Loading />;
   const facts = cfg.fields.filter((f) => f.name !== "name").map((f) => [f.label, f.options?.find(([v]) => v === r[f.name])?.[1] ?? r[f.name]]);
   return (
     <>
-      <PageHead eyebrow={cfg.one} title={r.name} />
+      <PageHead eyebrow={cfg.one} title={r.name}>{name === "items" && can("stock:write") && <button className="btn-accent-sm" onClick={() => setQtyOpen(true)}>± Update quantity</button>}</PageHead>
+      {qtyOpen && <QuantityModal item={r} onClose={() => setQtyOpen(false)} onDone={() => { setQtyOpen(false); setLogV((v) => v + 1); reload(); }} />}
       <div className="profile-layout">
         <div className="profile-card">{facts.map(([k, v]) => <div key={k} className="profile-meta-row"><span>{k}</span><span>{v === "" || v === undefined ? "—" : v}</span></div>)}</div>
         <div style={{ minWidth: 0 }}>
@@ -251,8 +293,8 @@ export function RecordPage({ name, id }: { name: "vendors" | "items" | "warehous
             <div className="section-title">{name === "items" ? "Stock by warehouse" : "Stock held"}</div>
             {!r.stock.length ? <div className="contact-role">No stock.</div> : <table><tbody>{r.stock.map((s: Row) => <tr key={s.id} className="click" onClick={() => router.push(`/${name === "items" ? "warehouses" : "items"}/${s.id}`)}><td>{s.name}</td><td className="qty">{s.qty} {s.unit}</td></tr>)}</tbody></table>}
           </div>}
-          {name === "items" && <><div className="section-title">Movements</div><List path={`stock/moves?itemId=${id}`} emptyText="No movements yet." columns={[
-            { head: "Date", cell: (m) => day(m.date) }, { head: "Type", cell: (m) => label(m.kind) }, { head: "Warehouse", cell: (m) => m.warehouseName }, { head: "Quantity", cell: (m) => <span className="qty">{m.qty}</span> }, { head: "Document", cell: (m) => m.sourceNumber ?? "—" },
+          {name === "items" && <><div className="section-title">Stock log</div><List key={logV} version={logV} path={`stock/moves?itemId=${id}`} emptyText="No movements yet." columns={[
+            { head: "Added on", cell: (m) => when(m.createdAt) }, { head: "Type", cell: (m) => label(m.kind) }, { head: "Warehouse", cell: (m) => m.warehouseName }, { head: "Quantity", cell: (m) => <span className="qty">{m.qty > 0 ? "+" : ""}{m.qty}</span> }, { head: "By", cell: (m) => m.by ?? "—" }, { head: "Note", cell: (m) => m.note || "—" }, { head: "Document", cell: (m) => m.sourceNumber ?? "—" },
           ]} /></>}
           {name === "vendors" && can("purchase:read") && <><div className="section-title">Purchase orders</div><List path={`purchase-orders?partyId=${id}`} emptyText="No purchase orders yet." onRow={(d) => router.push(`/purchase-orders/${d._id}`)} columns={[
             { head: "Number", cell: (d) => d.number }, { head: "Date", cell: (d) => day(d.date) }, { head: "Amount", cell: (d) => <span className="qty">{inr(d.totalPaise)}</span> }, { head: "Status", cell: (d) => <Stamp s={d.displayStatus} /> },

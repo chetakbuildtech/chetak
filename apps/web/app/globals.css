@@ -175,6 +175,7 @@
   .panel, .scroll, .line-items-panel{ overflow-x:auto; }
   .icon-btn{ width:auto; min-width:28px; padding:0 8px; font-size:12px; text-decoration:none; }
   .icon-btn.danger{ color:var(--brick); }
+  .qty-btn{ background:var(--surface-2); font-weight:600; }
   tbody tr.click{ cursor:pointer; } tbody tr.click:hover{ background:var(--surface-2); }
   .empty{ padding:40px; text-align:center; color:var(--ink-soft); font-size:13.5px; }
   .error{ background:var(--brick-tint); color:var(--brick); border-radius:var(--radius-sm); padding:10px 14px; font-size:13px; margin-bottom:14px; }
@@ -235,6 +236,8 @@
   .field .combo-button, .combo-button{ width:100%; height:42px; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:0 12px; border:1px solid var(--border-strong); border-radius:10px; background:var(--surface); font-size:13.5px; cursor:pointer; text-align:left; }
   .combo-button span{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .placeholder{ color:var(--ink-faint); }
   .combo-pop{ position:absolute; z-index:40; left:0; right:0; min-width:220px; top:calc(100% + 4px); background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:0 16px 40px rgba(0,0,0,.18); padding:6px; }
+  .combo-add{ display:block; width:100%; text-align:left; padding:11px 12px; border:none; border-top:1px solid var(--border); background:var(--surface-2); color:var(--accent,#0a7c86); font-weight:600; font-size:13.5px; cursor:pointer; border-radius:0 0 var(--radius-sm) var(--radius-sm); }
+  .combo-add:hover{ background:color-mix(in srgb,var(--accent,#0a7c86) 10%,var(--surface)); }
   .combo-pop input, .field .combo-pop input{ width:100%; height:36px; padding:0 10px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface-2); font-size:13px; }
   .combo-pop ul{ list-style:none; max-height:210px; overflow:auto; margin-top:4px; }
   .combo-pop li{ display:flex; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:8px; font-size:13px; cursor:pointer; }
@@ -341,6 +344,12 @@
     table.cards td{ display:grid; grid-template-columns:104px minmax(0,1fr); column-gap:10px; align-items:center; padding:4px 0; border:none; overflow-wrap:anywhere; }
     table.cards td::before{ content:attr(data-label); grid-column:1; grid-row:1 / span 3; align-self:start; padding-top:1px; font-size:12px; color:var(--ink-faint); font-family:var(--font-body); font-weight:500; }
     table.cards td > *{ grid-column:2; justify-self:start; }
+    /* row buttons: a tidy equal-width bar instead of loose text */
+    table.cards td.actions{ padding:10px 0 2px; margin-top:6px; border-top:1px dashed var(--border); }
+    table.cards td.actions .row-actions{ display:flex; flex-wrap:wrap; gap:8px; width:100%; }
+    table.cards td.actions .icon-btn{ flex:1 1 96px; width:auto; height:42px; font-weight:600; font-size:13.5px; border-radius:10px; }
+    table.cards td.actions .icon-btn.danger{ background:color-mix(in srgb,var(--brick) 8%,var(--surface)); border-color:color-mix(in srgb,var(--brick) 35%,var(--border)); }
+    table.cards td.actions .qty-btn{ background:var(--ink); color:#fff; border-color:var(--ink); flex-basis:100%; }
     table.cards td.actions{ display:block; padding-top:8px; } table.cards td.actions::before{ content:none; } table.cards td.actions .row-actions{ justify-content:flex-start; }
 
     .li-table{ min-width:0; } .li-table, .li-table tbody{ display:block; } .li-table thead{ display:none; }
@@ -394,3 +403,8 @@
     .form-grid.cols-3{ grid-template-columns:repeat(3,minmax(0,1fr)); }
     .form-grid > .ff-wide, .form-grid > [role=alert], .form-grid > .err{ grid-column:1/-1; }
   }
+
+.gst-row{ display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:start; }
+.gst-row .gst-fetch{ margin-top:25px; height:40px; white-space:nowrap; }
+.gst-row .field{ margin-bottom:0; }
+.gst-note{ margin:8px 0 6px; }

@@ -1,14 +1,22 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
-import { Row, useLoad } from "./lib";
+import { Row, useLoad, useCan } from "./lib";
 
 /** A drop-down that searches the server, so lists longer than one page stay usable. */
+/** crm.tsx registers how to render a quick "add new" popup for a list, so dropdowns can create records on the spot */
+export const quickAdd: { can: (resource: string, allowed: (perm: string) => boolean) => boolean; render: (resource: string, name: string, onSaved: (r: Row) => void, onClose: () => void) => React.ReactNode } = { can: () => false, render: () => null };
+
 export function SearchSelect({ id, from, value, onChange, placeholder = "Select…", label }: { id?: string; from: string; value: string; onChange: (v: string) => void; placeholder?: string; label?: string }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [term, setTerm] = useState("");
   const [picked, setPicked] = useState<[string, string] | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+  const allowed = useCan();
+  const resource = from.split("?")[0];
+  const canAdd = quickAdd.can(resource, allowed);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 200); return () => clearTimeout(t); }, [q]);
   const join = from.includes("?") ? "&" : "?";
@@ -39,8 +47,13 @@ export function SearchSelect({ id, from, value, onChange, placeholder = "Select�
             {options.map((o) => <li key={o[0]} role="option" aria-selected={o[0] === value} onClick={() => choose(o)}>{o[1]}{o[0] === value && <Check size={14} />}</li>)}
             {!options.length && <li className="placeholder">{remote.data ? "No match" : "Loading…"}</li>}
           </ul>
+          {canAdd && <button type="button" className="combo-add" onClick={() => { setAdding(q.trim()); setOpen(false); }}>+ Add {q.trim() ? `“${q.trim()}”` : "new"}</button>}
         </div>
       )}
+      {adding !== null && createPortal(
+        <div onSubmit={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+          {quickAdd.render(resource, adding, (r) => { choose([r._id ?? r.id, r.name ?? r.title]); remote.reload(); setAdding(null); }, () => setAdding(null))}
+        </div>, document.body)}
     </div>
   );
 }

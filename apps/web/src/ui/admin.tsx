@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { api, Row, useLoad, useCan, useMe, inr, day, label, Stamp } from "./lib";
+import { api, Row, useLoad, useCan, useMe, inr, day, when, label, Stamp } from "./lib";
 import { gstFill } from "./gst";
 import { toast } from "./feedback";
 import { Onboarding } from "./onboarding";
@@ -52,14 +52,14 @@ export function Transactions() {
           </>
         )) : undefined}
         columns={[
-        { head: "Date", cell: (r) => day(r.date) }, { head: "Item", cell: (r) => r.itemName }, { head: "Type", cell: (r) => label(r.kind) },
+        { head: "Added on", cell: (r) => when(r.createdAt) }, { head: "Item", cell: (r) => r.itemName }, { head: "Type", cell: (r) => label(r.kind) }, { head: "By", cell: (r) => r.by ?? "—" },
         { head: "Warehouse", cell: (r) => (r.toWarehouseName ? `${r.warehouseName} → ${r.toWarehouseName}` : r.warehouseName) },
         { head: "Quantity", cell: (r) => <span className="qty">{r.toWarehouseName ? Math.abs(r.qty) : r.qty}</span> }, { head: "Note", cell: (r) => r.note }, { head: "Document", cell: (r) => r.sourceNumber ?? "—" }, { head: "By", cell: (r) => r.by },
       ]} />
       {open && <FormModal draft={open._id ? undefined : "add:stock-move"} title={open._id ? "Edit stock transaction" : "Stock transaction"} initial={open._id ? { kind: open.kind, itemId: open.itemId, warehouseId: open.warehouseId, toWarehouseId: open.toWarehouseId ?? "", qty: Math.abs(open.qty), note: open.note ?? "" } : open} onClose={() => setOpen(null)} fields={[
         { name: "kind", label: "Type", options: [["in", "Stock in"], ["out", "Stock out"], ["transfer", "Transfer"]], required: true },
         { name: "itemId", label: "Item", from: "items", required: true }, { name: "warehouseId", label: "Warehouse", from: "warehouses", required: true },
-        { name: "toWarehouseId", label: "To warehouse (transfer only)", from: "warehouses" }, { name: "qty", label: "Quantity", type: "number", required: true }, { name: "note", label: "Note" },
+        { name: "toWarehouseId", label: "To warehouse", from: "warehouses", showWhen: (v) => v.kind === "transfer" }, { name: "qty", label: "Quantity", type: "number", required: true }, { name: "note", label: "Note" },
       ]} onSubmit={async (v) => { await api(open._id ? `stock/moves/${open._id}` : "stock/moves", open._id ? "PUT" : "POST", v); setVersion((x) => x + 1); }} />}
     </>
   );
