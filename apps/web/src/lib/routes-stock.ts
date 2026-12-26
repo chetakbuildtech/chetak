@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ClientSession } from "mongodb";
 import { route, body, audit, scoped, pageArgs, inTransaction, id, Ctx, Doc } from "./api";
-import { HttpError } from "./core";
+import { HttpError, mongo } from "./core";
 import { qty, ref, opt } from "./fields";
 import { toMilli, todayIST } from "./money";
 
@@ -25,7 +25,8 @@ route("GET", "stock/moves", "stock:read", async (c) => {
   const s = await scoped(c, "stockmoves");
   const p = pageArgs(c.query, []);
   const itemId = c.query.get("itemId");
-  const filter = itemId ? { itemId } : {};
+  const kind = c.query.get("kind");
+  const filter = { ...(itemId ? { itemId } : {}), ...(kind ? { kind } : {}) };
   const rows = await s.find(filter).sort(p.sort).skip(p.skip).limit(p.limit).toArray();
   const items = await (await scoped(c, "items")).find({ _id: { $in: rows.map((r) => r.itemId) } }).toArray();
   const wh = await (await scoped(c, "warehouses")).find().toArray();
@@ -33,16 +34,60 @@ route("GET", "stock/moves", "stock:read", async (c) => {
   return { items: rows.map((r) => ({ ...r, itemName: name(items, r.itemId), warehouseName: name(wh, r.warehouseId), toWarehouseName: name(wh, r.toWarehouseId), qty: r.deltaMilli / 1000 })), total: await s.count(filter), page: p.page, limit: p.limit };
 });
 
-route("POST", "stock/moves", "stock:write", async (c) => {
-  const b = await body(c, z.strictObject({ kind: z.enum(["in", "out", "transfer"]), itemId: ref, warehouseId: ref, toWarehouseId: ref.default(""), qty, note: opt(300) }));
+const moveBody = z.strictObject({ kind: z.enum(["in", "out", "transfer"]), itemId: ref, warehouseId: ref, toWarehouseId: ref.default(""), qty, note: opt(300) });
+
+async function checkMove(c: Ctx, b: z.infer<typeof moveBody>) {
   if (!(await (await scoped(c, "items")).get({ _id: b.itemId }))) throw new HttpError(422, "Stock item not found");
   const wh = await scoped(c, "warehouses");
   if (!(await wh.get({ _id: b.warehouseId }))) throw new HttpError(422, "Warehouse not found");
   if (b.kind === "transfer" && (b.toWarehouseId === b.warehouseId || !(await wh.get({ _id: b.toWarehouseId })))) throw new HttpError(422, "Choose a different destination warehouse");
+}
+const asMove = (b: z.infer<typeof moveBody>): Move => {
   const q = toMilli(b.qty);
-  const m = await inTransaction((session) => moveStock(c, session, { itemId: b.itemId, warehouseId: b.warehouseId, deltaMilli: b.kind === "in" ? q : -q, kind: b.kind, note: b.note, ...(b.kind === "transfer" ? { toWarehouseId: b.toWarehouseId } : {}) }));
+  return { itemId: b.itemId, warehouseId: b.warehouseId, deltaMilli: b.kind === "in" ? q : -q, kind: b.kind, note: b.note, ...(b.kind === "transfer" ? { toWarehouseId: b.toWarehouseId } : {}) };
+};
+/** undoes the effect of a recorded movement on the balances */
+async function reverse(c: Ctx, session: ClientSession, m: Doc) {
+  await adjust(c, session, m.itemId, m.warehouseId, -m.deltaMilli);
+  if (m.toWarehouseId) await adjust(c, session, m.itemId, m.toWarehouseId, m.deltaMilli);
+}
+async function manual(c: Ctx) {
+  const m = await (await scoped(c, "stockmoves")).must(c.params.id, {}, "Stock transaction");
+  if (m.sourceType) throw new HttpError(409, `This movement came from ${m.sourceNumber ?? "a document"}. Change it from that document`);
+  return m;
+}
+
+route("GET", "stock/moves/:id", "stock:read", async (c) => (await scoped(c, "stockmoves")).must(c.params.id, {}, "Stock transaction"));
+
+route("POST", "stock/moves", "stock:write", async (c) => {
+  const b = await body(c, moveBody);
+  await checkMove(c, b);
+  const m = await inTransaction((session) => moveStock(c, session, asMove(b)));
   await audit(c, "stock.moved", "stockmove", m._id);
   return m;
+});
+
+route("PUT", "stock/moves/:id", "stock:write", async (c) => {
+  const old = await manual(c);
+  const b = await body(c, moveBody);
+  await checkMove(c, b);
+  const m = asMove(b);
+  const out = await inTransaction(async (session) => {
+    await reverse(c, session, old);
+    await adjust(c, session, m.itemId, m.warehouseId, m.deltaMilli);
+    if (m.toWarehouseId) await adjust(c, session, m.itemId, m.toWarehouseId, -m.deltaMilli);
+    // a transfer that becomes in or out must lose its destination
+    return (await (await mongo()).db.collection<Doc>("stockmoves").findOneAndUpdate({ _id: c.params.id, tenantId: c.tenantId }, { $set: { ...m, updatedAt: new Date() }, ...(m.toWarehouseId ? {} : { $unset: { toWarehouseId: "" } }) }, { session, returnDocument: "after" }))!;
+  });
+  await audit(c, "stock.edited", "stockmove", c.params.id);
+  return out;
+});
+
+route("DELETE", "stock/moves/:id", "stock:write", async (c) => {
+  const old = await manual(c);
+  await inTransaction(async (session) => { await reverse(c, session, old); await (await scoped(c, "stockmoves", session)).remove({ _id: old._id }); });
+  await audit(c, "stock.deleted", "stockmove", c.params.id);
+  return { ok: true };
 });
 
 route("GET", "dashboard", "dashboard:read", async (c) => {

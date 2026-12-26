@@ -92,7 +92,7 @@ export function ResourcePage({ name }: { name: string }) {
             <button className="icon-btn danger" onClick={() => run(() => remove(`${name}/${r._id}`), `Delete this ${cfg.one}? This cannot be undone.`)}>Delete</button>
           </>
         ) : undefined} />
-      {edit && <FormModal title={`${edit._id ? "Edit" : "Add"} ${cfg.one}`} fields={cfg.fields.filter((f) => !f.addOnly || !edit._id)} initial={edit._id ? pick(cfg.fields, edit) : cfg.blank ?? {}} onClose={() => setEdit(null)}
+      {edit && <FormModal draft={edit._id ? undefined : `add:${name}`} title={`${edit._id ? "Edit" : "Add"} ${cfg.one}`} fields={cfg.fields.filter((f) => !f.addOnly || !edit._id)} initial={edit._id ? pick(cfg.fields, edit) : cfg.blank ?? {}} onClose={() => setEdit(null)}
         onSubmit={async (v) => {
           // customers carry contacts and tags that this form does not edit
           const keep = name === "customers" && edit._id ? { contacts: edit.contacts, tags: edit.tags } : {};
@@ -227,7 +227,7 @@ export function Pipeline() {
           );
         })}
       </div>
-      {edit && <FormModal title={edit._id ? "Edit deal" : "Add deal"} fields={dealFields} initial={edit._id ? dealBody(edit) : { stage: "new" }} onClose={() => setEdit(null)}
+      {edit && <FormModal draft={edit._id ? undefined : "add:deal"} title={edit._id ? "Edit deal" : "Add deal"} fields={dealFields} initial={edit._id ? dealBody(edit) : { stage: "new" }} onClose={() => setEdit(null)}
         onSubmit={async (v) => { await api(edit._id ? `deals/${edit._id}` : "deals", edit._id ? "PUT" : "POST", v); reload(); }} />}
     </>
   );

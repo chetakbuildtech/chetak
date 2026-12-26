@@ -36,21 +36,31 @@ export function Dashboard() {
 
 export function Transactions() {
   const can = useCan();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<Row | null>(null);
   const [version, setVersion] = useState(0);
+  const act = useAction(() => setVersion((x) => x + 1));
   return (
     <>
-      <PageHead title="Stock transactions">{can("stock:write") && <button className="btn-accent-sm" onClick={() => setOpen(true)}>+ New transaction</button>}</PageHead>
-      <List path="stock/moves" version={version} emptyText="No stock movements yet." columns={[
+      <PageHead title="Stock transactions">{can("stock:write") && <button className="btn-accent-sm" onClick={() => setOpen({ kind: "in" })}>+ New transaction</button>}</PageHead>
+      <Err m={act.error} />
+      <List path="stock/moves" version={version} emptyText="No stock movements yet." filters={[{ name: "kind", label: "Type", options: [["in", "Stock in"], ["out", "Stock out"], ["transfer", "Transfer"]] }]}
+        onRow={can("stock:write") ? (r) => (r.sourceType ? undefined : setOpen(r)) : undefined}
+        actions={can("stock:write") ? (r) => (r.sourceType ? <span className="item-sku">Edit from {r.sourceNumber ?? "its document"}</span> : (
+          <>
+            <button className="icon-btn" onClick={() => setOpen(r)}>Edit</button>
+            <button className="icon-btn danger" onClick={() => act.run(() => remove(`stock/moves/${r._id}`), "Delete this transaction? The stock goes back to what it was before.")}>Delete</button>
+          </>
+        )) : undefined}
+        columns={[
         { head: "Date", cell: (r) => day(r.date) }, { head: "Item", cell: (r) => r.itemName }, { head: "Type", cell: (r) => label(r.kind) },
         { head: "Warehouse", cell: (r) => (r.toWarehouseName ? `${r.warehouseName} → ${r.toWarehouseName}` : r.warehouseName) },
         { head: "Quantity", cell: (r) => <span className="qty">{r.toWarehouseName ? Math.abs(r.qty) : r.qty}</span> }, { head: "Note", cell: (r) => r.note }, { head: "Document", cell: (r) => r.sourceNumber ?? "—" }, { head: "By", cell: (r) => r.by },
       ]} />
-      {open && <FormModal title="Stock transaction" initial={{ kind: "in" }} onClose={() => setOpen(false)} fields={[
+      {open && <FormModal draft={open._id ? undefined : "add:stock-move"} title={open._id ? "Edit stock transaction" : "Stock transaction"} initial={open._id ? { kind: open.kind, itemId: open.itemId, warehouseId: open.warehouseId, toWarehouseId: open.toWarehouseId ?? "", qty: Math.abs(open.qty), note: open.note ?? "" } : open} onClose={() => setOpen(null)} fields={[
         { name: "kind", label: "Type", options: [["in", "Stock in"], ["out", "Stock out"], ["transfer", "Transfer"]], required: true },
         { name: "itemId", label: "Item", from: "items", required: true }, { name: "warehouseId", label: "Warehouse", from: "warehouses", required: true },
         { name: "toWarehouseId", label: "To warehouse (transfer only)", from: "warehouses" }, { name: "qty", label: "Quantity", type: "number", required: true }, { name: "note", label: "Note" },
-      ]} onSubmit={async (v) => { await api("stock/moves", "POST", v); setVersion((x) => x + 1); }} />}
+      ]} onSubmit={async (v) => { await api(open._id ? `stock/moves/${open._id}` : "stock/moves", open._id ? "PUT" : "POST", v); setVersion((x) => x + 1); }} />}
     </>
   );
 }
@@ -78,7 +88,7 @@ export function Users() {
           <button className="icon-btn danger" onClick={() => act.run(() => remove(`users/${r.id}`), `Delete ${r.name}? This cannot be undone.`)}>Delete</button>
         </>}
       </> : undefined} />
-      {edit && <FormModal title={edit.id ? "Edit user" : "Add user"} onClose={() => setEdit(null)} initial={edit.id ? { name: edit.name, role: edit.role } : {}}
+      {edit && <FormModal draft={edit.id ? undefined : "add:user"} title={edit.id ? "Edit user" : "Add user"} onClose={() => setEdit(null)} initial={edit.id ? { name: edit.name, role: edit.role } : {}}
         fields={edit.id ? [{ name: "name", label: "Name", required: true }, { name: "role", label: "Role", options: ROLES, required: true }, pw(false)]
           : [{ name: "name", label: "Name", required: true }, { name: "email", label: "Email", type: "email", required: true }, { name: "username", label: "Username (optional)", hint: "Can be used to sign in instead of email" }, { name: "role", label: "Role", options: ROLES, required: true }, pw(true)]}
         onSubmit={async (v) => { const { password, ...rest } = v; await api(edit.id ? `users/${edit.id}` : "users", edit.id ? "PATCH" : "POST", password ? v : rest); done(); }} />}
@@ -205,7 +215,7 @@ export function Platform() {
           <tbody>{data.items.map((t) => <tr key={t.id}><td data-label="Company" className="item-name">{t.name}</td><td data-label="GSTIN">{t.gstin || "—"}</td><td data-label="Users">{t.users}</td><td data-label="Status"><Stamp s={t.status} /></td>
             <td className="actions"><div className="row-actions"><button className="icon-btn" onClick={() => act.run(() => api(`platform/tenants/${t.id}`, "PATCH", { status: t.status === "active" ? "suspended" : "active" }), t.status === "active" ? `Suspend ${t.name}? All its users lose access.` : undefined)}>{t.status === "active" ? "Suspend" : "Reactivate"}</button></div></td></tr>)}</tbody></table>
       )}</div>
-      {open && <FormModal title="Add company" initial={{}} onClose={() => setOpen(false)} fields={[
+      {open && <FormModal draft="add:company" title="Add company" initial={{}} onClose={() => setOpen(false)} fields={[
         { name: "name", label: "Company name", required: true }, stateField, { name: "gstin", label: "GSTIN", fill: gstFill() }, { name: "address", label: "Address", type: "textarea" },
         { name: "adminName", label: "Super admin name", required: true }, { name: "adminEmail", label: "Super admin email", type: "email", required: true }, { ...pw(true), name: "adminPassword" },
       ]} onSubmit={async (v) => { await api("platform/tenants", "POST", v); reload(); }} />}

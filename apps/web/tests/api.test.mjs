@@ -305,6 +305,22 @@ describe("purchasing and stock", () => {
     await A.del(`items/${ids.items}`, 409);
     await A.del(`warehouses/${ids.warehouse2}`, 409);
     assert.ok((await A.get("stock/moves")).total >= 5);
+    // edit and delete of manual movements keep the balances right
+    const before = await onHand();
+    const m = await A.post("stock/moves", move("in", 20));
+    assert.equal(await onHand(), before + 20);
+    await A.put(`stock/moves/${m._id}`, move("in", 12));
+    assert.equal(await onHand(), before + 12);
+    assert.equal((await A.get(`stock/moves/${m._id}`)).deltaMilli, 12000);
+    await A.put(`stock/moves/${m._id}`, move("out", 2));
+    assert.equal(await onHand(), before - 2);
+    await A.put(`stock/moves/${m._id}`, move("out", 99999), 409);
+    assert.equal(await onHand(), before - 2, "a refused edit changes nothing");
+    await A.del(`stock/moves/${m._id}`);
+    assert.equal(await onHand(), before);
+    await A.get(`stock/moves/${m._id}`, 404);
+    const kinds = (await A.get("stock/moves?kind=out")).items;
+    assert.ok(kinds.length > 0 && kinds.every((x) => x.kind === "out"));
   });
 });
 

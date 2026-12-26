@@ -382,3 +382,15 @@
   .signin-side{ background:linear-gradient(180deg,var(--surface),color-mix(in srgb,var(--surface) 92%,#14A3A8)); }
   .signin-form{ background:var(--surface); border:1px solid var(--line,rgba(11,37,69,.08)); border-radius:24px; padding:34px 30px; box-shadow:0 30px 60px -30px rgba(11,37,69,.35); }
   @media (max-width:900px){ .signin-mobile-logo{ display:block; } .signin-form{ border:0; box-shadow:none; padding:20px; background:transparent; } }
+  /* forms: use the width on desktop, keep what was typed */
+  .draft-note{ grid-column:1/-1; background:color-mix(in srgb,var(--accent) 10%,var(--surface)); border:1px solid color-mix(in srgb,var(--accent) 30%,transparent); border-radius:10px; padding:8px 12px; margin-bottom:12px; font-size:12.5px; }
+  .linklike{ border:0; background:none; padding:0; color:var(--accent); font-weight:700; cursor:pointer; text-decoration:underline; font:inherit; font-weight:700; }
+  @media (min-width:901px){
+    .overlay .modal:has(.form-grid.cols-2){ width:min(720px,94vw); min-height:360px; }
+    .overlay .modal:has(.form-grid.cols-3){ width:min(1000px,94vw); min-height:420px; }
+    .overlay .modal:has(.form-grid.cols-1){ min-height:240px; }
+    .form-grid.cols-2, .form-grid.cols-3{ display:grid; column-gap:20px; align-items:start; }
+    .form-grid.cols-2{ grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .form-grid.cols-3{ grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .form-grid > .ff-wide, .form-grid > [role=alert], .form-grid > .err{ grid-column:1/-1; }
+  }

@@ -67,10 +67,30 @@ export function fieldErrors(e: unknown): Record<string, string> {
   return Object.fromEntries(d.map((x: Row) => [x.field, x.message]));
 }
 
-export function FormModal({ title, fields, initial, onClose, onSubmit, submit = "Save" }: {
+/** Unsaved entries of "add" forms survive closing and reopening the popup (and a page reload in the same tab). */
+const drafts = new Map<string, Row>();
+const readDraft = (key?: string): Row | null => {
+  if (!key) return null;
+  if (drafts.has(key)) return drafts.get(key)!;
+  try { const t = sessionStorage.getItem(`chetak:draft:${key}`); return t ? JSON.parse(t) : null; } catch { return null; }
+};
+const writeDraft = (key: string | undefined, fields: Field[], v: Row) => {
+  if (!key) return;
+  const keep = Object.fromEntries(Object.entries(v).filter(([k, x]) => x !== "" && x != null && fields.find((f) => f.name === k)?.type !== "password"));
+  if (!Object.keys(keep).length) return dropDraft(key);
+  drafts.set(key, keep);
+  try { sessionStorage.setItem(`chetak:draft:${key}`, JSON.stringify(keep)); } catch { /* storage full or blocked */ }
+};
+const dropDraft = (key?: string) => { if (!key) return; drafts.delete(key); try { sessionStorage.removeItem(`chetak:draft:${key}`); } catch { /* ignore */ } };
+
+export function FormModal({ title, fields, initial, onClose, onSubmit, submit = "Save", draft }: {
   title: string; fields: Field[]; initial: Row; onClose: () => void; onSubmit: (values: Row) => Promise<unknown>; submit?: string;
+  /** give an "add" form a name to keep what was typed when the popup is closed and reopened */
+  draft?: string;
 }) {
-  const [v, setV] = useState<Row>(initial);
+  const saved = useRef(readDraft(draft)).current;
+  const [restored, setRestored] = useState(!!saved);
+  const [v, setV] = useState<Row>(saved ? { ...initial, ...saved } : initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -97,6 +117,7 @@ export function FormModal({ title, fields, initial, onClose, onSubmit, submit = 
       }
       await onSubmit(out);
       toast("Saved");
+      dropDraft(draft);
       onClose();
     } catch (err) {
       setErrors(fieldErrors(err));
@@ -106,10 +127,11 @@ export function FormModal({ title, fields, initial, onClose, onSubmit, submit = 
   return (
     <Modal title={title} onClose={onClose}>
       <form onSubmit={save} noValidate>
-        <div className="modal-body" ref={body}>
+        <div className={`modal-body form-grid cols-${fields.length >= 7 ? 3 : fields.length >= 3 ? 2 : 1}`} ref={body}>
+          {restored && <div className="draft-note" role="status">Your unsaved entries were restored. <button type="button" className="linklike" onClick={() => { dropDraft(draft); setV(initial); setRestored(false); }}>Start fresh</button></div>}
           <Err m={error} />
-          {fields.map((f) => <div key={f.name}>
-            <Input f={f} value={v[f.name]} error={errors[f.name]} onChange={(x) => setV((o) => ({ ...o, [f.name]: x, ...(f.name === "gstin" ? stateFromGstin(x, fields) : {}) }))} />
+          {fields.map((f) => <div key={f.name} className={f.type === "textarea" ? "ff-wide" : undefined}>
+            <Input f={f} value={v[f.name]} error={errors[f.name]} onChange={(x) => setV((o) => { const n = { ...o, [f.name]: x, ...(f.name === "gstin" ? stateFromGstin(x, fields) : {}) }; writeDraft(draft, fields, n); return n; })} />
             {f.fill && <div style={{ margin: "-6px 0 14px" }}><button type="button" className="btn-secondary" disabled={busy || !v[f.name]} onClick={() => fillFrom(f)}>Fetch GST details</button>{note && <div className="field-hint" role="status">{note}</div>}</div>}
           </div>)}
         </div>
