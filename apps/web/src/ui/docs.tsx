@@ -55,6 +55,11 @@ function Builder({ slug, doc, onClose }: { slug: string; doc?: Row; onClose?: ()
   const company = useLoad<Row>("company");
   const [head, setHead] = useState<Row>(() => ({ partyId: doc?.partyId ?? query.get("party") ?? "", dealId: doc?.dealId ?? query.get("deal") ?? "", date: doc?.date ?? today(), validUntil: doc?.validUntil ?? "", dueDate: doc?.dueDate ?? "", expectedDate: doc?.expectedDate ?? "", placeOfSupply: doc?.placeOfSupply ?? "", terms: doc?.terms ?? "", shippingAddress: doc?.shippingAddress ?? "", contact: doc?.contact ?? "" }));
   const [lines, setLines] = useState<Row[]>(() => doc ? doc.lines.map((l: Row) => ({ description: l.description, hsn: l.hsn ?? "", itemId: l.itemId ?? "", unit: l.unit, qty: String(l.qtyMilli / 1000), rate: String(l.ratePaise / 100), discount: String(l.discountBp / 100), tax: String(l.taxBp / 100) })) : [blankLine()]);
+  const party = useLoad<Row>(head.partyId ? `${k.party}/${head.partyId}` : null);
+  const partyState = party.data?._id === head.partyId ? party.data?.stateCode : undefined;
+  // the supply state follows the chosen customer, and stays editable for deliveries elsewhere
+  const [posTouched, setPosTouched] = useState(!!doc?.placeOfSupply);
+  useEffect(() => { if (!posTouched && partyState && slug !== "purchase-orders") setHead((h) => (h.placeOfSupply === partyState ? h : { ...h, placeOfSupply: partyState })); }, [partyState, posTouched, slug]);
   const [error, setError] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -83,6 +88,10 @@ function Builder({ slug, doc, onClose }: { slug: string; doc?: Row; onClose?: ()
     }
   }
 
+  const pos = head.placeOfSupply || partyState;
+  const homeState = company.data?.stateCode;
+  const stateName = (c?: string) => (STATE_OPTIONS.find(([v]) => v === c)?.[1] ?? c ?? "").replace(/\s*\(\d+\)$/, "");
+  const taxNote = slug !== "purchase-orders" && pos && homeState ? (pos === homeState ? { inter: false, text: `Within ${stateName(homeState)}: CGST + SGST` } : { inter: true, text: `Outside ${stateName(homeState)} (${stateName(pos)}): IGST applies` }) : null;
   const f = (name: string, lbl: string, extra: Partial<Field> = {}) => <Input f={{ name, label: lbl, ...extra }} value={head[name]} onChange={set(name)} error={errors[name]} />;
   return (
     <>
@@ -93,11 +102,14 @@ function Builder({ slug, doc, onClose }: { slug: string; doc?: Row; onClose?: ()
           <div className="builder-header-panel">
             <div className="builder-row">
               {f("partyId", k.partyLabel, { from: k.party, required: true })}
-              {slug !== "purchase-orders" && head.partyId && f("dealId", "Deal (optional)", { from: `deals?customerId=${head.partyId}` })}
               {f("date", "Date", { type: "date", required: true })}
               {k.extra && f(k.extra[0], k.extra[1], { type: "date" })}
-              {slug !== "purchase-orders" && f("placeOfSupply", "Place of supply", { options: STATE_OPTIONS, hint: "Leave unselected to use the customer's state" })}
-              {f("contact", "Contact shown on the document")}
+              {slug !== "purchase-orders" && <div>{f("placeOfSupply", "Place of supply", { options: STATE_OPTIONS, required: true })}{taxNote && <div className={`tax-badge ${taxNote.inter ? "inter" : ""}`} role="status">{taxNote.text}</div>}</div>}
+              <div>
+                <Input f={{ name: "contact", label: "Contact" }} value={head.contact} onChange={set("contact")} error={errors.contact} list="party-contacts" />
+                <datalist id="party-contacts">{(party.data?.contacts ?? []).map((c: Row) => <option key={c.name} value={c.name}>{[c.role, c.phone].filter(Boolean).join(" · ")}</option>)}</datalist>
+                <div className="field-hint">{(party.data?.contacts ?? []).length ? "Pick one of this party's contacts or type a name" : "Shown on the document"}</div>
+              </div>
               {slug !== "purchase-orders" && f("shippingAddress", "Shipping address", { type: "textarea", hint: "Blank uses the customer's shipping address" })}
             </div>
           </div>
@@ -185,7 +197,8 @@ function DocDetail({ slug, id }: { slug: string; id: string }) {
   const [requestId, setRequestId] = useState("");
   const act = useAction(reload);
   if (!d) return error ? <Err m={error} /> : <Loading />;
-  if (editing && d.status === "draft") return <Builder slug={slug} doc={d} onClose={() => { setEditing(false); reload(); }} />;
+  const revisable = ["quotations", "proformas"].includes(slug) && ["sent", "rejected"].includes(d.status);
+  if (editing && (d.status === "draft" || revisable)) return <Builder slug={slug} doc={d} onClose={() => { setEditing(false); reload(); }} />;
   const write = can(k.write);
   const post = (action: string, body: unknown = {}) => () => api(`${slug}/${id}/${action}`, "POST", body);
   const convert = (to: string, target: string) => async () => { const out = await api<Row>(`${slug}/${id}/convert-to-${to}`, "POST", {}); router.push(`/${target}/${out._id}`); };
@@ -196,10 +209,11 @@ function DocDetail({ slug, id }: { slug: string; id: string }) {
   const live = ["sent", "accepted"].includes(d.status);
   return (
     <>
-      <PageHead eyebrow={`${d.partyName} · ${day(d.date)}${d.sourceNumber ? ` · from ${d.sourceNumber}` : ""}`} title={d.number ?? "Draft invoice"}>
+      <PageHead eyebrow={`${d.partyName} · ${day(d.date)}${d.sourceNumber ? ` · from ${d.sourceNumber}` : ""}${d.revision ? ` · revision ${d.revision}` : ""}`} title={d.number ?? "Draft invoice"}>
         <a className="btn-secondary" href={`/api/v1/${slug}/${id}/pdf`} target="_blank" rel="noreferrer">View / print PDF</a>
         <a className="btn-secondary" href={`/api/v1/${slug}/${id}/pdf?download=1`}>Download</a>
         <ShareButton url={`/api/v1/${slug}/${id}/pdf`} name={`${d.number ?? "draft"}.pdf`.replace(/\//g, "-")} />
+        {write && revisable && btn("Edit / revise", () => setEditing(true))}
         {write && d.status === "draft" && <>{btn("Edit", () => setEditing(true))}{btn("Delete", () => act.run(async () => { await remove(`${slug}/${id}`); router.push(`/${slug}`); }, `Delete this draft ${k.one}?`))}</>}
         {write && slug !== "invoices" && d.status === "draft" && btn("Mark as sent", () => act.run(post("status", { status: "sent" })), true)}
         {write && slug === "invoices" && d.status === "draft" && btn("Issue invoice", () => act.run(post("issue"), "Issue this invoice? It gets a number and can no longer be edited."), true)}
@@ -213,6 +227,7 @@ function DocDetail({ slug, id }: { slug: string; id: string }) {
         {write && slug === "purchase-orders" && ["sent", "partial"].includes(d.status) && btn("Receive goods", () => setModal("receive"), true)}
       </PageHead>
       <Err m={act.error} />
+      {d.revision && d.status === "draft" && <div className="draft-note" role="status">Revision {d.revision} saved. The client has not seen it yet: press <b>Mark as sent</b>, then share the new PDF.</div>}
       <div className="builder-layout">
         <div style={{ minWidth: 0 }}>
           <div className="line-items-panel">

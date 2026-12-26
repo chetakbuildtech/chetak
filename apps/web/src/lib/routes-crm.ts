@@ -62,7 +62,12 @@ const resources: Resource[] = [
       if (linked && linked.partyId !== d.customerId) throw new HttpError(409, "This deal has documents, so its customer cannot change");
     },
     prepare: ({ value, ...d }) => ({ ...d, valuePaise: Math.round((value as number) * 100) }),
-    decorate: withNames([["customerId", "customers", "customerName"], ["ownerId", "users", "ownerName"]]),
+    // each deal shows its paper trail: quotation, proforma and invoice made for it
+    decorate: async (c, rows) => {
+      const named = (await withNames([["customerId", "customers", "customerName"], ["ownerId", "users", "ownerName"]])(c, rows)) as Doc[];
+      const docs = await (await scoped(c, "documents")).find({ dealId: { $in: rows.map((r) => r._id) }, active: { $ne: false } }).sort({ createdAt: 1 }).toArray();
+      return named.map((r) => ({ ...r, docs: docs.filter((d) => d.dealId === r._id).map((d) => ({ id: d._id, type: d.type, number: d.number, status: d.status, totalPaise: d.totalPaise, paidPaise: d.paidPaise ?? 0 })) }));
+    },
   },
   {
     name: "followups", label: "Follow-up", perm: "crm:read", write: "crm:write",
@@ -109,9 +114,12 @@ const resources: Resource[] = [
     },
     decorate: async (c, rows) => {
       const bal = await (await scoped(c, "balances")).find({ itemId: { $in: rows.map((r) => r._id) } }).toArray();
+      const wh = await names(c, "warehouses", bal.map((b) => b.warehouseId));
       return rows.map((r) => {
-        const onHand = bal.filter((b) => b.itemId === r._id).reduce((s, b) => s + b.qtyMilli, 0) / 1000;
-        return { ...r, onHand, low: onHand <= r.reorderLevel };
+        const mine = bal.filter((b) => b.itemId === r._id);
+        const onHand = mine.reduce((s, b) => s + b.qtyMilli, 0) / 1000;
+        const where = mine.filter((b) => b.qtyMilli !== 0).map((b) => ({ id: b.warehouseId, name: wh.get(b.warehouseId) ?? "", qty: b.qtyMilli / 1000 }));
+        return { ...r, onHand, where, low: onHand <= r.reorderLevel };
       });
     },
   },
@@ -139,7 +147,7 @@ for (const r of list) {
       const v = c.query.get(f);
       if (v) and.push({ [f]: ["done", "published"].includes(f) ? v === "true" : v } as Filter<Doc>);
     }
-    const range = r.name === "followups" ? dateRange(c.query, "dueDate") : dateRange(c.query, "createdAt", true);
+    const range = r.name === "followups" ? dateRange(c.query, "dueDate") : dateRange(c.query, r.name === "deals" ? "updatedAt" : "createdAt", true);
     if (range) and.push(range as Filter<Doc>);
     const filter = and.length ? { $and: and } : {};
     const rows = await s.find(filter).sort(p.sort).skip(p.skip).limit(p.limit).toArray();

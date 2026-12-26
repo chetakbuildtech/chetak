@@ -210,13 +210,28 @@ describe("sales documents", () => {
     await A.post(`quotations/${q}/convert-to-proforma`, {}, 409);
     await A.post(`quotations/${q}/status`, { status: "accepted" }, 409);
     await A.post(`quotations/${q}/status`, { status: "sent" });
-    await A.put(`quotations/${q}`, quote(), 409);
     await A.del(`quotations/${q}`, 409);
+    // a sent quotation can be revised: it returns to draft with a revision number, keeps its number, and must be sent again
+    const sentNo = (await A.get(`quotations/${q}`)).number;
+    const rev = await A.put(`quotations/${q}`, quote());
+    assert.equal(rev.status, "draft"); assert.equal(rev.revision, 1); assert.equal(rev.number, sentNo);
+    await A.post(`quotations/${q}/status`, { status: "sent" });
     await A.post(`quotations/${q}/status`, { status: "accepted" });
+    await A.put(`quotations/${q}`, quote(), 409);
     const old = await A.post("quotations", { ...quote(), date: "2025-01-01", validUntil: "2025-02-01" });
     await A.post(`quotations/${old._id}/status`, { status: "sent" });
     assert.equal((await A.get(`quotations/${old._id}`)).displayStatus, "expired");
     assert.match(old.number, /^QUO-2024-25-/);
+    // a quotation without a deal opens one in the pipeline; rejecting it marks the deal lost
+    const oldNow = await A.get(`quotations/${old._id}`);
+    assert.ok(oldNow.dealId, "deal opened");
+    let deal = await A.get(`deals/${oldNow.dealId}`);
+    assert.equal(deal.stage, "quoted"); assert.equal(deal.valuePaise, old.totalPaise); assert.equal(deal.quotationNumber, old.number);
+    const nowIST = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+    assert.ok((await A.get(`deals?from=${nowIST}&to=${nowIST}&limit=100`)).items.some((x) => x._id === deal._id), "shows in today's range");
+    assert.ok(!(await A.get(`deals?from=2001-01-01&to=2001-01-02`)).items.some((x) => x._id === deal._id));
+    await A.post(`quotations/${old._id}/status`, { status: "rejected" });
+    assert.equal((await A.get(`deals/${deal._id}`)).stage, "lost");
   });
   test("quotation to proforma to invoice, billed only once", async () => {
     const pi = await A.post(`quotations/${ids.quotations}/convert-to-proforma`);

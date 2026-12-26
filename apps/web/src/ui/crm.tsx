@@ -67,7 +67,7 @@ export const RESOURCES: Record<string, Cfg> = {
     filters: [{ name: "status", label: "Status", options: [["new", "New"], ["contacted", "Contacted"], ["closed", "Closed"]] }, { name: "kind", label: "Type", options: [["quote", "Quote request"], ["contact", "Contact message"]] }] },
   items: { open: (r) => `/items/${r._id}`, title: "Stock items", one: "stock item", write: "stock:write", search: "Search by product name",
     fields: [{ name: "name", label: "Product name", required: true }, { name: "hsn", label: "HSN/SAC code", required: true, hint: "4 to 8 digits. Needed on every invoice" }, { name: "unit", label: "Unit", required: true, hint: "BAG, KG, LTR, TON…" }, { name: "rate", label: "Rate (₹)", type: "number", hint: "Optional. Can be filled in on each quotation or invoice" }, { name: "taxRate", label: "GST %", type: "number", required: true }, { name: "reorderLevel", label: "Reorder level", type: "number", hint: "Optional. You are marked low when stock falls to this" }, { name: "openingQty", label: "Quantity in stock", type: "number", addOnly: true, required: true, hint: "Added to the warehouse below as opening stock" }, { name: "openingWarehouse", label: "Warehouse", from: "warehouses", addOnly: true, required: true, hint: "Where this quantity is kept" }],
-    columns: [{ head: "Item", sort: "name", cell: (r) => two(r.name, r.hsn ? `HSN ${r.hsn}` : "") }, { head: "Rate", cell: (r) => (r.rate ? <span className="qty">{inr(Math.round(r.rate * 100))} / {r.unit}</span> : <span className="qty">Not set</span>) }, { head: "GST", cell: (r) => `${r.taxRate}%` }, { head: "On hand", cell: (r) => <span className="qty">{r.onHand} {r.unit}</span> }, { head: "Level", cell: (r) => <Stamp s={r.low ? "low" : "active"} /> }] },
+    columns: [{ head: "Item", sort: "name", cell: (r) => two(r.name, r.hsn ? `HSN ${r.hsn}` : "") }, { head: "Rate", cell: (r) => (r.rate ? <span className="qty">{inr(Math.round(r.rate * 100))} / {r.unit}</span> : <span className="qty">Not set</span>) }, { head: "GST", cell: (r) => `${r.taxRate}%` }, { head: "Warehouse", cell: (r) => (r.where?.length ? <div className="wh-list">{r.where.map((w: Row) => <span key={w.id} className="wh-chip" title={`${w.qty} ${r.unit} in ${w.name}`}>{w.name} <b>{w.qty}</b></span>)}</div> : <span className="qty">No stock</span>) }, { head: "On hand", cell: (r) => <span className="qty">{r.onHand} {r.unit}</span> }, { head: "Level", cell: (r) => <Stamp s={r.low ? "low" : "active"} /> }] },
 };
 
 /** saves one record of a list; for a new stock item it also books the opening quantity */
@@ -210,9 +210,13 @@ export function CustomerProfile({ id }: { id: string }) {
 export function Pipeline() {
   const can = useCan();
   const write = can("crm:write");
-  const { data, error, reload } = useLoad<{ items: Row[]; total: number }>("deals?limit=100");
+  const [range, setRange] = useState<{ from: string; to: string; preset: string }>({ from: today(), to: today(), preset: "today" });
+  const { data, error, reload } = useLoad<{ items: Row[]; total: number }>(`deals?limit=100${range.from ? `&from=${range.from}` : ""}${range.to ? `&to=${range.to}` : ""}`);
   const [edit, setEdit] = useState<Row | null>(null);
   const [over, setOver] = useState("");
+  const [follow, setFollow] = useState<Row | null>(null);
+  const [newClient, setNewClient] = useState(false);
+  const [mobileStage, setMobileStage] = useState("new");
   const act = useAction(reload);
   const router = useRouter();
   if (!data) return error ? <Err m={error} /> : <Loading />;
@@ -220,25 +224,73 @@ export function Pipeline() {
     const d = data.items.find((x) => x._id === dealId);
     if (d && d.stage !== stage) act.run(() => api(`deals/${dealId}`, "PUT", { ...dealBody(d), stage }));
   };
+  const ago = (n: number) => new Date(Date.parse(today()) - n * 864e5).toISOString().slice(0, 10);
+  const presets: [string, string, string, string][] = [["today", "Today", today(), today()], ["week", "Last 7 days", ago(6), today()], ["month", "Last 30 days", ago(29), today()], ["all", "All time", "", ""]];
+  const mk = (d: Row, from: string, to: string, route: string) => act.run(async () => { const out = await api<Row>(`${from}/${d.docs.find((x: Row) => x.type === (from === "quotations" ? "quotation" : "proforma")).id}/convert-to-${to}`, "POST", {}); router.push(`/${route}/${out._id}`); });
+  const nextSteps = (d: Row) => {
+    const last = (t: string) => [...(d.docs ?? [])].reverse().find((x: Row) => x.type === t);
+    const q = last("quotation"), pi = last("proforma"), inv = last("invoice");
+    const sales = can("sales:write");
+    const go = (path: string, text: string, primary = false) => <button key={text} className={`kc-btn ${primary ? "primary" : ""}`} onClick={() => router.push(path)}>{text}</button>;
+    if (inv) {
+      if (inv.status === "draft") return go(`/invoices/${inv.id}`, "Issue invoice", true);
+      if (["issued", "partial"].includes(inv.status)) return <>{go(`/invoices/${inv.id}`, "Record payment", true)}<span className="kc-note">{inr(inv.totalPaise - inv.paidPaise)} due</span></>;
+      return <span className="kc-note ok">{inv.status === "paid" ? "Paid in full" : `Invoice ${label(inv.status)}`}</span>;
+    }
+    if (pi) {
+      if (pi.status === "draft") return go(`/proformas/${pi.id}`, "Send proforma", true);
+      if (["sent", "accepted"].includes(pi.status) && sales) return <>{<button className="kc-btn primary" disabled={act.busy} onClick={() => mk(d, "proformas", "invoice", "invoices")}>Make invoice</button>}</>;
+      return go(`/proformas/${pi.id}`, "Open proforma");
+    }
+    if (q) {
+      if (q.status === "draft") return go(`/quotations/${q.id}`, "Send quotation", true);
+      if (["sent", "accepted"].includes(q.status) && sales) return <><button className="kc-btn primary" disabled={act.busy} onClick={() => mk(d, "quotations", "proforma", "proformas")}>Make proforma</button><button className="kc-btn" disabled={act.busy} onClick={() => mk(d, "quotations", "invoice", "invoices")}>Make invoice</button></>;
+      return go(`/quotations/${q.id}`, "Open quote");
+    }
+    return d.customerId && sales ? go(`/quotations/new?party=${d.customerId}&deal=${d._id}`, "Make quotation", true) : null;
+  };
   const open = data.items.filter((d) => !["won", "lost"].includes(d.stage)).reduce((s, d) => s + d.valuePaise, 0);
   return (
     <>
-      <PageHead eyebrow={`${inr(open)} in open pipeline${data.total > 100 ? " (latest 100 deals)" : ""}`} title="Pipeline">{write && <button className="btn-accent-sm" onClick={() => setEdit({})}>+ Add deal</button>}</PageHead>
+      <PageHead eyebrow={`${inr(open)} in open pipeline${data.total > 100 ? " (latest 100 deals)" : ""}`} title="Pipeline">{write && can("crm:write") && <button className="btn-secondary" onClick={() => setNewClient(true)}>+ New client</button>}{write && <button className="btn-accent-sm" onClick={() => setEdit({})}>+ Add deal</button>}</PageHead>
       <Err m={act.error} />
+      <div className="range-bar" role="group" aria-label="Show deals active in">
+        <span className="range-label">Active in</span>
+        {presets.map(([key, text, from, to]) => <button key={key} type="button" className={`chip ${range.preset === key ? "on" : ""}`} aria-pressed={range.preset === key} onClick={() => setRange({ from, to, preset: key })}>{text}</button>)}
+        <label className="range-date">From <input type="date" value={range.from} max={range.to || undefined} onChange={(e) => setRange({ ...range, from: e.target.value, preset: "custom" })} /></label>
+        <label className="range-date">To <input type="date" value={range.to} min={range.from || undefined} onChange={(e) => setRange({ ...range, to: e.target.value, preset: "custom" })} /></label>
+        <span className="range-count">{data.total} deal{data.total === 1 ? "" : "s"}</span>
+      </div>
+      <div className="stage-tabs" role="tablist" aria-label="Stage">{STAGES.map((st) => <button key={st} role="tab" aria-selected={mobileStage === st} className={mobileStage === st ? "on" : ""} onClick={() => setMobileStage(st)}>{label(st)} <b>{data.items.filter((d) => d.stage === st).length}</b></button>)}</div>
       <div className="kanban">
         {STAGES.map((stage) => {
           const cards = data.items.filter((d) => d.stage === stage);
           return (
-            <div key={stage} className={`kanban-col ${stage} ${over === stage ? "over" : ""}`} onDragOver={(e) => { if (write) { e.preventDefault(); setOver(stage); } }} onDragLeave={() => setOver("")}
+            <div key={stage} className={`kanban-col ${stage} ${over === stage ? "over" : ""} ${mobileStage === stage ? "m-on" : ""}`} onDragOver={(e) => { if (write) { e.preventDefault(); setOver(stage); } }} onDragLeave={() => setOver("")}
               onDrop={(e) => { e.preventDefault(); setOver(""); move(e.dataTransfer.getData("text"), stage); }}>
               <div className="kanban-col-head"><span className="kanban-col-title">{label(stage)}</span><span className="kanban-col-count">{cards.length}</span></div>
+              {!cards.length && <div className="kanban-empty">No deals</div>}
               {cards.map((d) => (
                 <div key={d._id} className={`kanban-card ${stage === "lost" ? "lost" : ""}`} draggable={write} onDragStart={(e) => e.dataTransfer.setData("text", d._id)}>
-                  <div className="kanban-card-title">{d.title}</div><div className="kanban-card-cust">{d.customerName || d.leadName || "—"}</div>
+                  <div className="kanban-card-title">{d.quotationId ? <a href={`/quotations/${d.quotationId}`} onClick={(e) => { e.preventDefault(); router.push(`/quotations/${d.quotationId}`); }}>{d.title}</a> : d.title}</div>
+                  <div className="kanban-card-cust">{d.customerName || d.leadName || "—"}</div>
                   <div className="kanban-card-foot"><span className="kanban-card-value">{inr(d.valuePaise)}</span>{d.ownerName && <div className="avatar sm" title={d.ownerName}>{initials(d.ownerName)}</div>}</div>
+                  <div className="kc-chain" aria-label="Documents">{(["quotation", "proforma", "invoice"] as const).map((t) => { const x = [...(d.docs ?? [])].reverse().find((y: Row) => y.type === t); return x
+                    ? <a key={t} className={`kc-doc ${x.status}`} href={`/${t === "quotation" ? "quotations" : t === "proforma" ? "proformas" : "invoices"}/${x.id}`} onClick={(e) => { e.preventDefault(); router.push(`/${t === "quotation" ? "quotations" : t === "proforma" ? "proformas" : "invoices"}/${x.id}`); }} title={`${x.number ?? "Draft"} · ${label(x.status)}`}><span>{t === "quotation" ? "Quote" : t === "proforma" ? "Proforma" : "Invoice"}</span><b>{label(x.status)}</b></a>
+                    : <span key={t} className="kc-doc none"><span>{t === "quotation" ? "Quote" : t === "proforma" ? "Proforma" : "Invoice"}</span><b>—</b></span>; })}</div>
                   {write && <>
-                    <select className="select" aria-label={`Stage of ${d.title}`} value={stage} onChange={(e) => move(d._id, e.target.value)}>{STAGES.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select>
-                    <div className="row-actions" style={{ marginTop: 8 }}>{d.customerId && can("sales:write") && <button className="icon-btn" onClick={() => router.push(`/quotations/new?party=${d.customerId}&deal=${d._id}`)}>Quote</button>}<button className="icon-btn" onClick={() => setEdit(d)}>Edit</button><button className="icon-btn danger" onClick={() => act.run(() => remove(`deals/${d._id}`), "Delete this deal?")}>Delete</button></div>
+                    <div className="kc-actions">{nextSteps(d)}</div>
+                    {["quoted", "negotiation", "contacted", "new"].includes(stage) && <div className="kc-actions">
+                      {stage === "new" && <button className="kc-btn" onClick={() => move(d._id, "contacted")}>Contacted</button>}
+                      {stage === "quoted" && <button className="kc-btn" onClick={() => move(d._id, "negotiation")}>Negotiate</button>}
+                      {["quoted", "negotiation"].includes(stage) && <><button className="kc-btn won" onClick={() => move(d._id, "won")}>Won</button><button className="kc-btn lost" onClick={() => move(d._id, "lost")}>Lost</button></>}
+                    </div>}
+                    {["won", "lost"].includes(stage) && <div className="kc-actions"><button className="kc-btn" onClick={() => move(d._id, "negotiation")}>Reopen</button></div>}
+                    <div className="kc-more">
+                      <button className="linklike" onClick={() => setFollow({ type: "call", dueDate: today(), customerId: d.customerId ?? "", dealId: d._id, note: "" })}>+ Follow-up</button>
+                      <button className="linklike" onClick={() => setEdit(d)}>Edit</button>
+                      <button className="linklike danger" onClick={() => act.run(() => remove(`deals/${d._id}`), "Delete this deal?")}>Delete</button>
+                    </div>
                   </>}
                 </div>
               ))}
@@ -246,6 +298,8 @@ export function Pipeline() {
           );
         })}
       </div>
+      {newClient && quickAdd.render("customers", "", (c) => { setNewClient(false); setEdit({ stage: "new", customerId: c._id, title: `${c.name} enquiry` }); }, () => setNewClient(false))}
+      {follow && <FormModal title="Add follow-up" fields={followupFields} initial={follow} onClose={() => setFollow(null)} onSubmit={async (v) => { await api("followups", "POST", v); reload(); }} />}
       {edit && <FormModal draft={edit._id ? undefined : "add:deal"} title={edit._id ? "Edit deal" : "Add deal"} fields={dealFields} initial={edit._id ? dealBody(edit) : { stage: "new" }} onClose={() => setEdit(null)}
         onSubmit={async (v) => { await api(edit._id ? `deals/${edit._id}` : "deals", edit._id ? "PUT" : "POST", v); reload(); }} />}
     </>

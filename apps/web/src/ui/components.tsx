@@ -30,7 +30,7 @@ export function PageHead({ eyebrow, title, children }: { eyebrow?: string; title
 export const Err = ({ m }: { m: string }) => (m ? <div className="error" role="alert">{m}</div> : null);
 export const Loading = () => <div aria-label="Loading">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton" />)}</div>;
 
-export function Input({ f, value, onChange, error }: { f: Field; value: any; onChange: (v: any) => void; error?: string }) {
+export function Input({ f, value, onChange, error, list }: { f: Field; value: any; onChange: (v: any) => void; error?: string; list?: string }) {
   const common = { id: `f-${f.name}`, value: value ?? "", required: f.required, onChange: (e: any) => onChange(e.target.value) };
   return (
     <div className="field">
@@ -39,7 +39,7 @@ export function Input({ f, value, onChange, error }: { f: Field; value: any; onC
         : f.type === "checkbox" ? <input id={common.id} type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} />
         : f.from ? <SearchSelect id={common.id} from={f.from} value={value ?? ""} onChange={onChange} />
         : f.options ? <select {...common}><option value="">Select…</option>{f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-        : <input {...common} type={f.type ?? "text"} step={f.type === "number" ? "any" : undefined} min={f.type === "number" ? 0 : undefined} inputMode={f.inputMode ?? (f.type === "number" ? "decimal" : undefined)} maxLength={f.maxLength} autoComplete={f.autoComplete ?? (f.type === "password" ? "new-password" : "off")}
+        : <input {...common} list={list} type={f.type ?? "text"} step={f.type === "number" ? "any" : undefined} min={f.type === "number" ? 0 : undefined} inputMode={f.inputMode ?? (f.type === "number" ? "decimal" : undefined)} maxLength={f.maxLength} autoComplete={f.autoComplete ?? (f.type === "password" ? "new-password" : "off")}
           autoCapitalize={f.autoComplete ? "none" : undefined} autoCorrect={f.autoComplete ? "off" : undefined} />}
       {f.hint && <div className="field-hint">{f.hint}</div>}
       {error && <div className="field-error">{error}</div>}

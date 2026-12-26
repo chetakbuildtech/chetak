@@ -98,6 +98,12 @@ for (const [slug, k] of Object.entries(TYPES)) {
     // A quotation moves an early-stage deal forward and ties a lead to its customer.
     if (k.type === "quotation" && data.dealId)
       await (await scoped(c, "deals")).update({ _id: data.dealId, stage: { $in: ["new", "contacted"] } }, { stage: "quoted", customerId: data.partyId });
+    // a quotation with no deal opens one, so every quotation shows up in the pipeline
+    else if (k.type === "quotation") {
+      const deal = await (await scoped(c, "deals")).insert({ title: `Quotation ${number}`, customerId: data.partyId, leadName: "", valuePaise: d.totalPaise, stage: "quoted", ownerId: c.user._id, notes: "Opened automatically from the quotation", quotationId: d._id, quotationNumber: number });
+      await (await scoped(c, "documents")).update({ _id: d._id }, { dealId: deal._id });
+      d.dealId = deal._id;
+    }
     await audit(c, `${k.type}.created`, k.type, d._id);
     return present(d);
   });
@@ -105,9 +111,14 @@ for (const [slug, k] of Object.entries(TYPES)) {
   route("PUT", `${slug}/:id`, k.write, async (c) => {
     const d = await one(c);
     const data = await prepare(c, k);
-    const out = await (await scoped(c, "documents")).update({ _id: d._id, status: "draft" }, data);
-    if (!out) throw new HttpError(409, "Only drafts can be edited");
-    await audit(c, `${k.type}.updated`, k.type, d._id);
+    // a quotation or proforma that was already sent (or turned down) can be revised; it goes back to draft until it is sent again
+    const revisable = ["quotation", "proforma"].includes(k.type) ? ["draft", "sent", "rejected"] : ["draft"];
+    if (!revisable.includes(d.status)) throw new HttpError(409, d.status === "accepted" ? "An accepted document cannot be edited" : "Only drafts can be edited");
+    const revised = d.status !== "draft";
+    const out = await (await scoped(c, "documents")).update({ _id: d._id, status: d.status }, { ...data, ...(revised ? { status: "draft", revision: (d.revision ?? 0) + 1, revisedFrom: d.status } : {}) });
+    if (!out) throw new HttpError(409, "This document changed while you were editing it. Reload and try again");
+    if (k.type === "quotation" && out.dealId) await (await scoped(c, "deals")).update({ _id: out.dealId, quotationId: out._id }, { valuePaise: out.totalPaise });
+    await audit(c, revised ? `${k.type}.revised` : `${k.type}.updated`, k.type, d._id);
     return present(out);
   });
 
@@ -125,7 +136,7 @@ for (const [slug, k] of Object.entries(TYPES)) {
     if (!TRANSITIONS[k.type][d.status]?.includes(status)) throw new HttpError(409, `Cannot change from ${d.status} to ${status}`);
     const out = await (await scoped(c, "documents")).update({ _id: d._id, status: d.status }, { status });
     if (!out) throw new HttpError(409, "This record changed. Reload and try again.");
-    if (k.type === "quotation" && status === "accepted" && d.dealId) await (await scoped(c, "deals")).update({ _id: d.dealId }, { stage: "won" });
+    if (k.type === "quotation" && d.dealId && ["accepted", "rejected"].includes(status)) await (await scoped(c, "deals")).update({ _id: d.dealId }, { stage: status === "accepted" ? "won" : "lost" });
     await audit(c, `${k.type}.${status}`, k.type, d._id);
     return present(out);
   });
