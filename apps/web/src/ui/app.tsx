@@ -5,7 +5,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { api, ApiError, Me, MeContext, label, initials } from "./lib";
 import { Err, Input, Loading } from "./components";
 import { Feedback, toast } from "./feedback";
-import { useIdleSignOut } from "./session";
 import { LayoutDashboard, Package, ArrowLeftRight, Warehouse, Users as UsersIcon, KanbanSquare, BellRing, FileText, FileCheck2, Receipt, Truck, ShoppingCart, Building2, UserCog, ShieldCheck, Settings, ScrollText, Menu, X, Moon, Sun, LogOut, ChevronDown, ChevronRight, Eye, EyeOff, ArrowRight, Loader2, Lock, Globe, Boxes, Award, BookOpen, FilePlus, Inbox } from "lucide-react";
 import { ResourcePage, CustomerProfile, Pipeline, RecordPage } from "./crm";
 import { DocList, DocPage, KINDS } from "./docs";
@@ -173,7 +172,6 @@ export default function App() {
     try { await api("auth/logout", "POST", {}); } catch {}
     setMe(null); router.replace("/login"); toast(message);
   }, [router]);
-  const idle = useIdleSignOut(!!me && !login, signOut);
 
   const view = () => {
     if (login) return <Login theme={theme} />;
@@ -216,5 +214,5 @@ export default function App() {
       </MeContext.Provider>
     );
   };
-  return <>{view()}{idle.dialog}<Feedback /></>;
+  return <>{view()}<Feedback /></>;
 }

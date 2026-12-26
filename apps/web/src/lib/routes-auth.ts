@@ -6,7 +6,7 @@ import { mongo, HttpError } from "./core";
 import { ensureFirstAdmin } from "./bootstrap";
 import { checkPassword, hashPassword, newToken, sha256, encrypt, decrypt, newTotpSecret, totpStep } from "./security";
 
-const DAYS = 14 * 864e5;
+const DAYS = 30 * 864e5; // a sign-in lasts 30 days, then the person signs in again
 export const password = z.string().min(10, "At least 10 characters").max(128).regex(/[A-Za-z]/, "Add a letter").regex(/\d/, "Add a number");
 const DUMMY = hashPassword("not-a-real-password-1");
 

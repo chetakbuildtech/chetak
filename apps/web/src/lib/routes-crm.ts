@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { Filter } from "mongodb";
 import { route, body, audit, scoped, pageArgs, dateRange, searchRegex, Ctx, Doc } from "./api";
@@ -17,7 +18,7 @@ export interface Resource {
   check?: (c: Ctx, data: Record<string, unknown>, existingId?: string) => Promise<void>;
   /** extra related data for a single record */
   detail?: (c: Ctx, row: Doc) => Promise<Record<string, unknown>>;
-  prepare?: (data: Record<string, unknown>) => Record<string, unknown>;
+  prepare?: (data: Record<string, unknown>, existingId?: string) => Record<string, unknown>;
   decorate?: (c: Ctx, rows: Doc[]) => Promise<unknown[]>;
 }
 
@@ -97,8 +98,10 @@ const resources: Resource[] = [
   },
   {
     name: "items", label: "Stock item", perm: "stock:read", write: "stock:write",
-    schema: z.strictObject({ name: text(), sku: text(40), hsn, unit: text(12), rate: money.default(0), taxRate: percent, reorderLevel: z.number().min(0).max(1e7).default(0) }),
+    schema: z.strictObject({ name: text(), sku: z.string().trim().max(40).optional(), hsn: z.string().trim().regex(/^\d{4,8}$/, "HSN/SAC code is required (4 to 8 digits)"), unit: text(12), rate: money.default(0), taxRate: percent, reorderLevel: z.number().min(0).max(1e7).default(0) }),
     search: ["name", "sku"], sort: ["name", "sku"], filters: [], usedBy: [["stockmoves", "itemId"], ["documents", "lines.itemId"]],
+    // the stock code is kept internally for lookups and exports: made automatically, never typed
+    prepare: ({ sku, ...d }, existingId) => (sku ? { ...d, sku } : existingId ? d : { ...d, sku: `ITM-${randomBytes(4).toString("hex").toUpperCase()}` }),
     detail: async (c, row) => {
       const bal = await (await scoped(c, "balances")).find({ itemId: row._id, qtyMilli: { $gt: 0 } }).toArray();
       const wh = await names(c, "warehouses", bal.map((b) => b.warehouseId));
@@ -153,7 +156,7 @@ for (const r of list) {
     const data = (await body(c, r.schema as z.ZodType<Record<string, unknown>>));
     await checkRefs(c, r, data);
     await r.check?.(c, data, existingId);
-    return r.prepare ? r.prepare(data) : data;
+    return r.prepare ? r.prepare(data, existingId) : data;
   };
 
   route("POST", r.name, r.write, async (c) => {

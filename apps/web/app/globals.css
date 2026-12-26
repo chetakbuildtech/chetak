@@ -251,7 +251,7 @@
   .confirm-icon.danger{ background:var(--brick-tint); color:var(--brick); }
   .confirm p{ font-size:13.5px; color:var(--ink-soft); line-height:1.55; margin-bottom:20px; }
   .confirm-foot{ display:flex; justify-content:flex-end; gap:10px; }
-  .toasts{ position:fixed; z-index:70; top:14px; right:14px; display:flex; flex-direction:column; gap:8px; pointer-events:none; }
+  .toasts{ position:fixed; z-index:70; bottom:24px; left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100vw - 24px); display:flex; flex-direction:column-reverse; align-items:center; gap:8px; pointer-events:none; }
   .toast{ display:flex; gap:9px; align-items:center; max-width:340px; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:11px 15px; font-size:13px; font-weight:500; box-shadow:0 12px 30px rgba(0,0,0,.14); animation:up .2s ease-out; }
   .toast svg{ color:var(--moss); flex-shrink:0; } .toast.bad svg{ color:var(--brick); }
 
@@ -291,7 +291,6 @@
     .signin-hero{ display:none; }
     .overlay{ align-items:flex-end; padding:0; } .overlay .modal, .confirm{ width:100%; border-radius:18px 18px 0 0; max-height:92dvh; overflow:auto; }
     .overlay.center{ align-items:center; padding:16px; } .overlay.center .confirm{ border-radius:16px; }
-    .toasts{ left:14px; }
   }
 
   /* the page body scrolls; the sidebar and top bar stay */
@@ -327,7 +326,7 @@
     .modal{ padding-bottom:env(safe-area-inset-bottom); }
     .modal-foot{ position:sticky; bottom:0; background:var(--surface); } .modal-foot button{ flex:1; }
     .modal-head{ position:sticky; top:0; background:var(--surface); z-index:2; }
-    .toasts{ top:calc(8px + env(safe-area-inset-top)); left:12px; right:12px; align-items:center; }
+    .toasts{ bottom:calc(84px + env(safe-area-inset-bottom)); }
     .toast{ max-width:none; }
     .sidebar.open{ overflow:hidden; } .side-signout{ padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
   }
