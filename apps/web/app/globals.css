@@ -460,3 +460,16 @@
 .kc-doc.none{ background:transparent; border-style:dashed; } .kc-doc.none b{ color:var(--ink-faint); }
 .kc-doc.sent,.kc-doc.issued,.kc-doc.partial{ border-color:color-mix(in srgb,#0a7c86 45%,var(--border)); } .kc-doc.accepted,.kc-doc.paid{ border-color:color-mix(in srgb,var(--moss) 50%,var(--border)); background:color-mix(in srgb,var(--moss) 8%,var(--surface)); }
 .kc-note{ align-self:center; font-size:12px; color:var(--ink-soft); font-weight:600; } .kc-note.ok{ color:var(--moss); }
+
+.journey-hint{ margin:-6px 0 14px; font-size:13px; color:var(--ink-soft); }
+.stage-sum{ display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px; }
+.stage-sum button{ height:34px; padding:0 14px; border-radius:99px; border:1px solid var(--border); background:var(--surface); color:var(--ink-soft); font-size:13px; font-weight:600; cursor:pointer; }
+.stage-sum button b{ margin-left:6px; opacity:.75; } .stage-sum button.on{ background:var(--ink); color:#fff; border-color:var(--ink); }
+.journey-empty{ text-align:center; padding:48px 16px; border:1px dashed var(--border); border-radius:14px; background:var(--surface); }
+.journey-empty-title{ font-family:var(--font-display,inherit); font-size:18px; font-weight:700; margin-bottom:6px; } .journey-empty p{ color:var(--ink-soft); margin:0 0 16px; font-size:14px; }
+.kanban.journey{ justify-content:start; } .kanban.journey .kanban-col{ min-height:0; cursor:default; } .kanban.journey .kanban-card{ cursor:default; }
+.kanban-col.paid .kanban-col-title{ color:var(--moss); }
+@media (max-width:900px){ .kanban.journey{ grid-template-columns:minmax(0,1fr) !important; } }
+@media (min-width:901px) and (max-width:1279px){ .kanban.journey{ grid-template-columns:repeat(2,minmax(0,1fr)) !important; } }
+@media (max-width:900px){ .kanban.journey .kanban-col{ display:block; } }
+@media (max-width:900px){ .range-bar .chip, .stage-sum button{ height:40px; } .range-date input{ height:40px; } }

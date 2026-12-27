@@ -199,3 +199,36 @@ registerResources(resources);
 route("GET", "people", "crm:read", async (c) => ({ items: (await (await scoped(c, "users")).find({ active: true }).toArray()).map((u) => ({ _id: u._id, name: u.name })) }));
 
 export { stateCode };
+
+/** The client journey, built from clients and their quotations, proformas and invoices. Nothing is entered by hand. */
+route("GET", "pipeline", "crm:read", async (c) => {
+  const day = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(c.query.get(k) ?? "") ? c.query.get(k)! : "");
+  const from = day("from"), to = day("to");
+  const lo = from ? new Date(`${from}T00:00:00+05:30`).getTime() : 0, hi = to ? new Date(`${to}T23:59:59.999+05:30`).getTime() : Infinity;
+  const inRange = (t: Date | string | undefined) => { const x = t ? new Date(t).getTime() : 0; return x >= lo && x <= hi; };
+  const customers = await (await scoped(c, "customers")).find().limit(2000).toArray();
+  const seeDocs = c.permissions.includes("sales:read");
+  const docs = seeDocs ? await (await scoped(c, "documents")).find({ type: { $in: ["quotation", "proforma", "invoice"] }, active: { $ne: false } }).sort({ createdAt: 1 }).limit(3000).toArray() : [];
+  const byId = new Map(docs.map((d) => [d._id, d]));
+  const rootOf = (d: Doc): string => { let x = d, n = 0; while (x.sourceId && byId.has(x.sourceId) && n++ < 5) x = byId.get(x.sourceId)!; return x._id; };
+  const chains = new Map<string, Doc[]>();
+  for (const d of docs) { const r = rootOf(d); chains.set(r, [...(chains.get(r) ?? []), d]); }
+  const name = new Map(customers.map((x) => [x._id, x.name]));
+  const items: unknown[] = [];
+  const withDocs = new Set<string>();
+  for (const [root, list] of chains) {
+    const last = (t: string) => [...list].reverse().find((d) => d.type === t);
+    const q = last("quotation"), pi = last("proforma"), inv = last("invoice");
+    const stage = inv ? (inv.status === "paid" ? "paid" : "invoiced") : pi && pi.status !== "rejected" ? "proforma" : (pi ?? q)?.status === "rejected" ? "lost" : "quoted";
+    const activity = list.reduce((m, d) => Math.max(m, new Date(d.updatedAt ?? d.createdAt).getTime()), 0);
+    const partyId = list[0].partyId as string;
+    withDocs.add(partyId);
+    if (!inRange(new Date(activity))) continue;
+    const head = inv ?? pi ?? q!;
+    items.push({ key: root, customerId: partyId, customerName: list[0].partyName ?? name.get(partyId) ?? "", stage, valuePaise: head.totalPaise, duePaise: inv ? inv.totalPaise - (inv.paidPaise ?? 0) : 0, activity,
+      docs: list.map((d) => ({ id: d._id, type: d.type, number: d.number, status: d.status, totalPaise: d.totalPaise, paidPaise: d.paidPaise ?? 0 })) });
+  }
+  for (const cu of customers) if (!withDocs.has(cu._id) && inRange(cu.createdAt)) items.push({ key: cu._id, customerId: cu._id, customerName: cu.name, stage: "new", valuePaise: 0, duePaise: 0, activity: new Date(cu.createdAt).getTime(), docs: [] });
+  (items as { activity: number }[]).sort((a, b) => b.activity - a.activity);
+  return { items: items.slice(0, 300), total: items.length };
+});

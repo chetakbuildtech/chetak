@@ -13,7 +13,7 @@ import { Dashboard, Transactions, Users, Roles, Company, Audit, Platform, Securi
 
 const NAV: [string, [string, string, string][]][] = [
   ["Operations", [["", "Dashboard", "dashboard:read"], ["items", "Stock items", "stock:read"], ["transactions", "Transactions", "stock:read"], ["warehouses", "Warehouses", "stock:read"]]],
-  ["Sales & CRM", [["customers", "Customers", "crm:read"], ["pipeline", "Pipeline", "crm:read"], ["followups", "Follow-ups", "crm:read"], ["quotations", "Quotations", "sales:read"], ["proformas", "Proforma invoices", "sales:read"], ["invoices", "Invoices", "sales:read"]]],
+  ["Sales & CRM", [["customers", "Customers", "crm:read"], ["pipeline", "Client journey", "crm:read"], ["followups", "Follow-ups", "crm:read"], ["quotations", "Quotations", "sales:read"], ["proformas", "Proforma invoices", "sales:read"], ["invoices", "Invoices", "sales:read"]]],
   ["Purchasing", [["vendors", "Vendors", "purchase:read"], ["purchase-orders", "Purchase orders", "purchase:read"]]],
   ["Website", [["website", "Website content", "site:write"], ["webproducts", "Web products", "site:write"], ["webbrands", "Brands", "site:write"], ["webguides", "Guides", "site:write"], ["webpages", "Extra pages", "site:write"], ["enquiries", "Enquiries", "crm:read"]]],
   ["Administration", [["platform", "Companies", "platform:manage"], ["users", "Users", "users:read"], ["roles", "Roles & permissions", "users:read"], ["company", "Company profile", "company:write"], ["audit", "Audit log", "audit:read"]]],

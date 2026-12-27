@@ -222,16 +222,19 @@ describe("sales documents", () => {
     await A.post(`quotations/${old._id}/status`, { status: "sent" });
     assert.equal((await A.get(`quotations/${old._id}`)).displayStatus, "expired");
     assert.match(old.number, /^QUO-2024-25-/);
-    // a quotation without a deal opens one in the pipeline; rejecting it marks the deal lost
-    const oldNow = await A.get(`quotations/${old._id}`);
-    assert.ok(oldNow.dealId, "deal opened");
-    let deal = await A.get(`deals/${oldNow.dealId}`);
-    assert.equal(deal.stage, "quoted"); assert.equal(deal.valuePaise, old.totalPaise); assert.equal(deal.quotationNumber, old.number);
-    const nowIST = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-    assert.ok((await A.get(`deals?from=${nowIST}&to=${nowIST}&limit=100`)).items.some((x) => x._id === deal._id), "shows in today's range");
-    assert.ok(!(await A.get(`deals?from=2001-01-01&to=2001-01-02`)).items.some((x) => x._id === deal._id));
     await A.post(`quotations/${old._id}/status`, { status: "rejected" });
-    assert.equal((await A.get(`deals/${deal._id}`)).stage, "lost");
+    // the pipeline is built from clients and documents, with nothing to enter by hand
+    const nowIST = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+    const j = await A.get(`pipeline?from=${nowIST}&to=${nowIST}`);
+    const mine = j.items.find((x) => x.docs.some((d) => d.id === old._id));
+    assert.ok(mine, "quotation appears on its own"); assert.equal(mine.stage, "lost");
+    assert.ok(j.items.some((x) => x.stage === "new" || x.stage === "quoted"));
+    assert.equal((await A.get("pipeline?from=2001-01-01&to=2001-01-02")).items.length, 0);
+    // a client with no paperwork shows as a new client on the day it was added
+    const fresh = await A.post("customers", { name: "Journey Test Client", stateCode: "08" });
+    const j2 = await A.get(`pipeline?from=${nowIST}&to=${nowIST}`);
+    const f2 = j2.items.find((x) => x.customerId === fresh._id);
+    assert.ok(f2, "new client appears on its own"); assert.equal(f2.stage, "new"); assert.deepEqual(f2.docs, []);
   });
   test("quotation to proforma to invoice, billed only once", async () => {
     const pi = await A.post(`quotations/${ids.quotations}/convert-to-proforma`);

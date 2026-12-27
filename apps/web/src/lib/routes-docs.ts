@@ -98,12 +98,6 @@ for (const [slug, k] of Object.entries(TYPES)) {
     // A quotation moves an early-stage deal forward and ties a lead to its customer.
     if (k.type === "quotation" && data.dealId)
       await (await scoped(c, "deals")).update({ _id: data.dealId, stage: { $in: ["new", "contacted"] } }, { stage: "quoted", customerId: data.partyId });
-    // a quotation with no deal opens one, so every quotation shows up in the pipeline
-    else if (k.type === "quotation") {
-      const deal = await (await scoped(c, "deals")).insert({ title: `Quotation ${number}`, customerId: data.partyId, leadName: "", valuePaise: d.totalPaise, stage: "quoted", ownerId: c.user._id, notes: "Opened automatically from the quotation", quotationId: d._id, quotationNumber: number });
-      await (await scoped(c, "documents")).update({ _id: d._id }, { dealId: deal._id });
-      d.dealId = deal._id;
-    }
     await audit(c, `${k.type}.created`, k.type, d._id);
     return present(d);
   });
